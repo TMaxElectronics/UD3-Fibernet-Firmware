@@ -27,52 +27,24 @@
 
 #define APP_NAME "iotop"
 #define APP_DESCRIPTION "shows performance stats"
-#define APP_STACK 250
-
 static uint8_t CMD_main(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args);
-static void TASK_main(void *pvParameters);
-static uint8_t INPUT_handler(TERMINAL_HANDLE * handle, uint16_t c);
 
 static ConnStats * ConnectionStats = NULL;
 
 uint8_t iotop_stat_ptr(ConnStats * ptr){
     ConnectionStats = ptr;
+    return 0;
 }
 
 uint8_t REGISTER_iotop(TermCommandDescriptor * desc){
-    TERM_addCommand(CMD_main, APP_NAME, APP_DESCRIPTION, 0, desc); 
+    TERM_addCommand(CMD_main, APP_NAME, APP_DESCRIPTION, 0, desc);
+    return 0;
 }
 
+//Runs inline in the terminal task until q or Ctrl-C
 static uint8_t CMD_main(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
-    uint8_t currArg = 0;
-    uint8_t returnCode = TERM_CMD_EXIT_SUCCESS;
-    
-    char ** cpy_args;
-    argCount++;
-    if(argCount){
-        cpy_args = pvPortMalloc(sizeof(char*)*argCount);
-        cpy_args[0] = pvPortMalloc(sizeof(APP_NAME));
-        cpy_args[0]=memcpy(cpy_args[0], APP_NAME, sizeof(APP_NAME));
-        for(;currArg<argCount-1; currArg++){
-            uint16_t len = strlen(args[currArg])+1;
-            cpy_args[currArg+1] = pvPortMalloc(len);
-            memcpy(cpy_args[currArg+1], args[currArg], len);
-        }
-    }
-    
-    TermProgram * prog = pvPortMalloc(sizeof(TermProgram));
-    prog->inputHandler = INPUT_handler;
-    prog->args = cpy_args;
-    prog->argCount = argCount;
     TERM_sendVT100Code(handle, _VT100_RESET, 0); TERM_sendVT100Code(handle, _VT100_CURSOR_POS1, 0);
-    returnCode = xTaskCreate(TASK_main, APP_NAME, APP_STACK, handle, tskIDLE_PRIORITY + 1, &prog->task) ? TERM_CMD_EXIT_PROC_STARTED : TERM_CMD_EXIT_ERROR;
-    if(returnCode == TERM_CMD_EXIT_PROC_STARTED) TERM_attachProgramm(handle, prog);
-    return returnCode;
-}
-
-static void TASK_main(void *pvParameters){
-    TERMINAL_HANDLE * handle = (TERMINAL_HANDLE*)pvParameters;
-    char c=0;
+    uint16_t c = 0;
     do{
         if(ConnectionStats){
             TERM_sendVT100Code(handle, _VT100_CURSOR_POS1, 0);
@@ -88,20 +60,7 @@ static void TASK_main(void *pvParameters){
             ttprintf("%sUART (rx) \r\x1b[%dC%d", UART_getVT100Code(_VT100_ERASE_LINE_END, 0), 11, ConnectionStats->txDataRateLast); 
             ttprintf("\r\x1b[%dC%d \r\x1b[%dC%d \r\x1b[%dC%d \r\x1b[%dC%d\r\n", 30, ConnectionStats->txDataRateAVG, 49, ConnectionStats->txPacketRateLast, 68, ConnectionStats->txPacketRateAVG, 87, ConnectionStats->txPacketsTotal);
         }
-        xStreamBufferReceive(handle->currProgram->inputStream,&c,sizeof(c),500);
-    }while(c!=CTRL_C);
-    TERM_killProgramm(handle);
-}
-
-static uint8_t INPUT_handler(TERMINAL_HANDLE * handle, uint16_t c){
-    if(handle->currProgram->inputStream==NULL) return TERM_CMD_EXIT_SUCCESS;
-    switch(c){
-        case 'q':
-        case CTRL_C:
-            c=CTRL_C;
-            xStreamBufferSend(handle->currProgram->inputStream,&c,1,20);
-            return TERM_CMD_EXIT_SUCCESS;
-        default:
-            return TERM_CMD_CONTINUE;
-    }
+        c = FIBER_termGetKey(handle, pdMS_TO_TICKS(500));
+    }while(c != CTRL_C && c != 'q');
+    return TERM_CMD_EXIT_SUCCESS;
 }

@@ -28,6 +28,9 @@ extern struct min_context * COMMS_UART;
 
 extern StreamBufferHandle_t streamRx;
 
+//Next key for an interactive command on the serial terminal (TTerm key codes), 0 after the timeout
+uint16_t FIBER_termGetKey(TERMINAL_HANDLE * handle, TickType_t timeout);
+
 typedef enum{
     GET_INFO = 1,   
     ETH_INIT_FAIL = 2,

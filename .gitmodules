@@ -1,0 +1,6 @@
+[submodule "Modules/TTerm"]
+	path = Modules/TTerm
+	url = https://github.com/TMaxElectronics/TTerm.git
+[submodule "Modules/utilH"]
+	path = Modules/utilH
+	url = https://github.com/TMaxElectronics/utilH.git

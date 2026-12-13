@@ -68,10 +68,10 @@
         <itemPath>THex/Include/THex.h</itemPath>
       </logicalFolder>
       <logicalFolder name="f6" displayName="apps" projectFiles="true">
-        <itemPath>apps/top.h</itemPath>
         <itemPath>apps/iotop.h</itemPath>
-        <itemPath>apps/apps.h</itemPath>
         <itemPath>apps/tte.h</itemPath>
+        <itemPath>apps/top.h</itemPath>
+        <itemPath>include/util.h</itemPath>
       </logicalFolder>
       <itemPath>include/ConfigPerformance.h</itemPath>
       <itemPath>include/LAN9250.h</itemPath>
@@ -84,12 +84,8 @@
       <itemPath>min_id.h</itemPath>
       <itemPath>include/System.h</itemPath>
       <itemPath>include/UD3_Wrapper.h</itemPath>
-      <itemPath>include/TTerm.h</itemPath>
-      <itemPath>TTerm_cmd.h</itemPath>
       <itemPath>startup.h</itemPath>
       <itemPath>include/FS.h</itemPath>
-      <itemPath>TTerm_AC.h</itemPath>
-      <itemPath>include/TTerm_cwd.h</itemPath>
       <itemPath>include/ini.h</itemPath>
     </logicalFolder>
     <logicalFolder name="ExternalFiles"
@@ -150,10 +146,17 @@
         <itemPath>THex/THex.c</itemPath>
       </logicalFolder>
       <logicalFolder name="f6" displayName="apps" projectFiles="true">
-        <itemPath>apps/top.c</itemPath>
         <itemPath>apps/iotop.c</itemPath>
         <itemPath>apps/apps.c</itemPath>
         <itemPath>apps/tte.c</itemPath>
+      </logicalFolder>
+      <logicalFolder name="f7" displayName="Modules" projectFiles="true">
+        <itemPath>Modules/TTerm/Core/TTerm.c</itemPath>
+        <itemPath>Modules/TTerm/Core/TTerm_AC.c</itemPath>
+        <itemPath>Modules/TTerm/Core/TTerm_cmd.c</itemPath>
+        <itemPath>Modules/TTerm/Core/TTerm_cwd.c</itemPath>
+        <itemPath>apps/top.c</itemPath>
+        <itemPath>ModulesGlue/utilH_build.c</itemPath>
       </logicalFolder>
       <itemPath>ConfigPerformance.c</itemPath>
       <itemPath>LAN9250.c</itemPath>
@@ -166,13 +169,10 @@
       <itemPath>min.c</itemPath>
       <itemPath>System.c</itemPath>
       <itemPath>UD3_Wrapper.c</itemPath>
-      <itemPath>TTerm.c</itemPath>
-      <itemPath>TTerm_cmd.c</itemPath>
       <itemPath>startup.c</itemPath>
       <itemPath>FS.c</itemPath>
-      <itemPath>TTerm_AC.c</itemPath>
-      <itemPath>TTerm_cwd.c</itemPath>
       <itemPath>ini.c</itemPath>
+      <itemPath>Boot.c</itemPath>
     </logicalFolder>
   </logicalFolder>
   <sourceRootList>
@@ -263,7 +263,7 @@
         <property key="use-cci" value="false"/>
         <property key="use-iar" value="false"/>
         <property key="use-indirect-calls" value="false"/>
-        <appendMe value="-I ./include -I ./FreeRTOS/Core/include -I ./FreeRTOS/ -I ./FreeRTOS/TCPIP/include -I ./FatFs -I ./FatFs/include -I ./THex/include -I ./FreeRTOS/Core/portable/MPLAB/PIC32MX -I ./FreeRTOS/TCPIP/portable/Compiler/GCC"/>
+        <appendMe value="-I ./include -I ./FreeRTOS/Core/include -I ./FreeRTOS/ -I ./FreeRTOS/TCPIP/include -I ./FatFs -I ./FatFs/include -I ./THex/include -I ./FreeRTOS/Core/portable/MPLAB/PIC32MX -I ./FreeRTOS/TCPIP/portable/Compiler/GCC -I ./Modules/TTerm/Core/include -I ./Modules/TTerm/apps/include -I ./Modules/utilH/include -include ./include/xc32_compat.h"/>
       </C32>
       <C32-AR>
         <property key="additional-options-chop-files" value="false"/>

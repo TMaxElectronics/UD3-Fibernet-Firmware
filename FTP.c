@@ -13,7 +13,7 @@
 #include "FS.h"
 #include "FiberComms.h"
 #include "TTerm_AC.h"
-#include "TTerm_cmd.h"
+#include "Boot.h"
 
 #define FTP_SERVER_PORT 21
 #define FTP_DATA_PORT 20
@@ -58,6 +58,7 @@ typedef struct{
 
 static uint32_t print(void * port, char * format, ...);
 static void FTP_clientTask(void *pvParameters);
+static void FTP_runLine(TERMINAL_HANDLE * handle, char * line, uint16_t length);
 static uint8_t FTP_errorPrinter(TERMINAL_HANDLE * handle, uint32_t retCode);
 static void FTP_closeTranferSocket(FTP_CLIENT_HANDLE * client);
 static unsigned FTP_openTranferSocket(FTP_CLIENT_HANDLE * client);
@@ -182,6 +183,32 @@ static uint8_t FTP_errorPrinter(TERMINAL_HANDLE * handle, uint32_t retCode){
     return 0;
 }
 
+//Runs one command line: "COMMAND arg arg...", the arguments split as TTerm does
+static void FTP_runLine(TERMINAL_HANDLE * handle, char * line, uint16_t length){
+    uint16_t cmdLength = 0;
+    while(cmdLength < length && line[cmdLength] != ' ') cmdLength++;
+    TermCommandDescriptor * cmd = TERM_findCMDFromName(&FTP_cmdListHead, line, cmdLength);
+    if(cmd == NULL || cmd->function == NULL){
+        FTP_errorPrinter(handle, TERM_CMD_EXIT_NOT_FOUND);
+        return;
+    }
+
+    uint16_t argCount = TERM_countArgs(line, length);
+    char ** args = NULL;
+    if(argCount != 0){
+        args = pvPortMalloc(sizeof(char *) * argCount);
+        if(args == NULL){
+            FTP_errorPrinter(handle, TERM_CMD_EXIT_ERROR);
+            return;
+        }
+        TERM_seperateArgs(line, length, args);
+    }
+
+    uint8_t retCode = (*cmd->function)(handle, argCount, args);
+    FTP_errorPrinter(handle, retCode);
+    if(args != NULL) vPortFree(args);
+}
+
 //TTerm compatible print function to send data to the client
 static uint32_t print(void * port, char * format, ...){
     va_list arg;
@@ -214,8 +241,11 @@ static void FTP_clientTask(void *pvParameters){
     //initialise the current working directory path
     client->cwdPath = pvPortMalloc(2);
 	uint8_t * rxBuffer = (uint8_t *) pvPortMalloc(ipconfigTCP_MSS);
+    //the command line being received
+    char * line = (char *) pvPortMalloc(TERM_INPUTBUFFER_SIZE);
+    uint16_t lineLength = 0;
 
-    if(client->cwdPath != NULL && rxBuffer != NULL){
+    if(client->cwdPath != NULL && rxBuffer != NULL && line != NULL){
         memcpy(client->cwdPath, "/", 2);
 
         //tell the world that we have a new client
@@ -229,7 +259,21 @@ static void FTP_clientTask(void *pvParameters){
             int32_t byteCount = FreeRTOS_recv(client->clientRX, rxBuffer, ipconfigTCP_MSS, 0);
 
             if(byteCount > 0){
-                TERM_processBuffer(rxBuffer, byteCount, handle);
+                /* Lines are run here, in this task, one after the other. TTerm's input processing would start a task
+                 * per command (TTerm_config.h), and a command the client sends right after a reply could get lost
+                 * while the previous command's task ends. */
+                for(int32_t i = 0; i < byteCount && client->state != FTP_DISCONNECTED; i++){
+                    char c = (char) rxBuffer[i];
+                    if(c == '\r' || c == '\n'){
+                        if(lineLength > 0){
+                            line[lineLength] = 0;
+                            FTP_runLine(handle, line, lineLength);
+                            lineLength = 0;
+                        }
+                    }else if(lineLength < TERM_INPUTBUFFER_SIZE - 1){
+                        line[lineLength++] = c;
+                    }
+                }
             }else if(byteCount < 0){
                 //if we get a < 0 byteCount back, we have had an error and can't continue
                 break;
@@ -254,8 +298,9 @@ static void FTP_clientTask(void *pvParameters){
         }
     }
 
-    //free the buffer and close the socket
+    //free the buffers and close the socket
 	vPortFree(rxBuffer);
+	vPortFree(line);
 	FreeRTOS_closesocket(client->clientRX);
 
     //free other leftovers we might have

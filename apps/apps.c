@@ -20,11 +20,18 @@
  * IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
  * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 */
+/*
+ * The Fibernet's apps: top from TTerm (Modules/TTerm/apps), iotop and the editor tte from here. Replaces TTerm's own
+ * apps.c, whose REGISTER_apps TTerm calls when the first terminal is created.
+ */
 #include "apps.h"
+#include "top.h"
+#include "iotop.h"
+#include "tte.h"
 
 uint8_t REGISTER_apps(TermCommandDescriptor * desc){
-    
-    REGISTER_iotop(desc);
     REGISTER_top(desc);
+    REGISTER_iotop(desc);
     REGISTER_tte(desc);
+    return TERM_CMD_EXIT_SUCCESS;
 }

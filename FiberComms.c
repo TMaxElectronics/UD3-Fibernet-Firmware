@@ -20,11 +20,12 @@
 #include "UD3_Wrapper.h"
 #include "TTerm.h"
 #include "startup.h"
-#include "TTerm_cmd.h"
+#include "Boot.h"
+#include "TTerm_cwd.h"
 #include "FreeRTOS/Core/include/stream_buffer.h"
 #include "semphr.h"
 #include "task.h"
-#include "apps/apps.h"
+#include "apps/iotop.h"
 #include "LED.h"
 
 char FIND_queryString[] = "FINDReq=1;";
@@ -35,6 +36,8 @@ uint32_t clientLength = sizeof(lastClient);
 static volatile unsigned haveClient = pdFALSE;     //set once a host has sent us anything, until then lastClient is invalid
 Socket_t dataSocket = NULL;
 TERMINAL_HANDLE * term;
+//the same, for libraries (TTerm_config.h)
+TERMINAL_HANDLE * TERM_handle = NULL;
 uint8_t dhcpEnable = pdTRUE;
 ConnStats ConnectionStats;
 
@@ -69,16 +72,16 @@ void COMMS_init(){
     min_init_context(COMMS_UDP, COMMS_UDP);
     min_init_context(COMMS_UART, COMMS_UART);
     
-    TERM_addCommand(CMD_ifconfig, "ifconfig", "displays network interface parameters", 0, &TERM_cmdListHead);
-    TERM_addCommand(CMD_testAlarm, "testAlarm", "sends an alarm to the UD3", 0, &TERM_cmdListHead);
-    TERM_addCommand(CMD_boot, "boot", "Bootloader", 0, &TERM_cmdListHead);
-    TERM_addCommand(CMD_cat, "cat", "cat... meow!", 0, &TERM_cmdListHead);
-    TERM_addCommand(CMD_echo, "echo", "echo echo", 0, &TERM_cmdListHead);
+    TERM_addCommand(CMD_ifconfig, "ifconfig", "displays network interface parameters", 0, &TERM_defaultList);
+    TERM_addCommand(CMD_testAlarm, "testAlarm", "sends an alarm to the UD3", 0, &TERM_defaultList);
+    TERM_addCommand(CMD_boot, "boot", "Bootloader", 0, &TERM_defaultList);
+    TERM_addCommand(CMD_echo, "echo", "echo echo", 0, &TERM_defaultList);
     
     iotop_stat_ptr(&ConnectionStats);
     
     streamRx = xStreamBufferCreate(STREAM_SIZE,1);
-    term = TERM_createNewHandle(UART_termPrint, 0, 1, &TERM_cmdListHead, 0, "root");
+    term = TERM_createNewHandle(UART_termPrint, 0, 1, &TERM_defaultList, 0, "root");
+    TERM_handle = term;
     
     xTaskCreate(Term_task, "Term", configMINIMAL_STACK_SIZE + 500, term, tskIDLE_PRIORITY + 2, NULL);
 }
@@ -268,6 +271,67 @@ void Term_task(void *pvParameters){
         xStreamBufferReceive(streamRx, &c,sizeof(c), portMAX_DELAY);
         TERM_processBuffer(&c, sizeof(c), termPtr);
     }
+}
+
+//Commands run inline in Term_task (TERM_startTaskPerCommand is off), so while one runs nothing else reads
+//streamRx: an interactive command (top, iotop, tte) reads its keys here. Escape sequences are decoded into
+//TTerm's key codes (_VT100_CURSOR_UP etc.), as TTerm does for its own input. Returns 0 after the timeout.
+//Other terminals (the FTP server) have no key input: they get CTRL_C at once, so a live view draws once and ends.
+static int16_t FIBER_termGetByte(TickType_t timeout){
+    uint8_t c;
+    return xStreamBufferReceive(streamRx, &c, 1, timeout) == 1 ? c : -1;
+}
+
+uint16_t FIBER_termGetKey(TERMINAL_HANDLE * handle, TickType_t timeout){
+    if(handle != TERM_handle) return CTRL_C;
+    int16_t c = FIBER_termGetByte(timeout);
+    if(c < 0) return 0;
+    if(c != 0x1b) return c;
+
+    //the rest of a sequence follows right away; a lone ESC is returned as such
+    c = FIBER_termGetByte(pdMS_TO_TICKS(20));
+    if(c < 0) return 0x1b;
+    if(c == 'O'){
+        c = FIBER_termGetByte(pdMS_TO_TICKS(20));
+        if(c == 'H') return _VT100_KEY_POS1;
+        if(c == 'F') return _VT100_KEY_END;
+        return _VT100_INVALID;
+    }
+    if(c != '[') return _VT100_INVALID;
+
+    uint8_t num = 0;
+    uint8_t len = 0;
+    while(len++ < 8){
+        c = FIBER_termGetByte(pdMS_TO_TICKS(20));
+        if(c < 0) return _VT100_INVALID;
+        if(c >= '0' && c <= '9'){
+            if(num == 0) num = c;
+            continue;
+        }
+        if(c == ';') continue;
+        switch(c){
+            case 'A': return _VT100_CURSOR_UP;
+            case 'B': return _VT100_CURSOR_DOWN;
+            case 'C': return _VT100_CURSOR_FORWARD;
+            case 'D': return _VT100_CURSOR_BACK;
+            case 'H': return _VT100_KEY_POS1;
+            case 'F': return _VT100_KEY_END;
+            case 'Z': return _VT100_BACKWARDS_TAB;
+            case '~':
+                switch(num){
+                    case '1': case '7': return _VT100_KEY_POS1;
+                    case '2': return _VT100_KEY_INS;
+                    case '3': return _VT100_KEY_DEL;
+                    case '4': case '8': return _VT100_KEY_END;
+                    case '5': return _VT100_KEY_PAGE_UP;
+                    case '6': return _VT100_KEY_PAGE_DOWN;
+                }
+                return _VT100_INVALID;
+            default:
+                return _VT100_INVALID;
+        }
+    }
+    return _VT100_INVALID;
 }
 
 uint32_t min_time_ms(){

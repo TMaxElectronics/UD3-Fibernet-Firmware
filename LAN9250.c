@@ -32,7 +32,7 @@ void ETH_init(){
     xSemaphoreTake(ETH_commsSem, 0);
     xSemaphoreTake(ETH_commsWaitSem, 0);
     
-    TERM_addCommand(CMD_getMacState, "getMacState", "reads MAC information", 0, &TERM_cmdListHead);
+    TERM_addCommand(CMD_getMacState, "getMacState", "reads MAC information", 0, &TERM_defaultList);
     
     while(1){
         //wait until we deassert reset after powerup

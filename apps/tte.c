@@ -24,49 +24,25 @@
 // https://www.gnu.org/software/libc/manual/html_node/Feature-Test-Macros.html
 // for more info.
 
-#include "top.h"
+#include "tte.h"
+#include "ff.h"
+#include "../include/FiberComms.h"
 #include "string.h"
+#include <setjmp.h>
 
 #define APP_NAME "tte"
 #define APP_DESCRIPTION "editor"
-#define APP_STACK 512
 
 #define LINE_SIZE 200
 
 static uint8_t CMD_main(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args);
-static void TASK_main(void *pvParameters);
-static uint8_t INPUT_handler(TERMINAL_HANDLE * handle, uint16_t c);
+static void TTE_exit(TERMINAL_HANDLE * handle);
 
 uint8_t REGISTER_tte(TermCommandDescriptor * desc){
     TERM_addCommand(CMD_main, APP_NAME, APP_DESCRIPTION, 0, desc); 
+    return 0;
 }
 
-static uint8_t CMD_main(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
-    uint8_t currArg = 0;
-    uint8_t returnCode = TERM_CMD_EXIT_SUCCESS;
-    
-    char ** cpy_args;
-    argCount++;
-    if(argCount){
-        cpy_args = pvPortMalloc(sizeof(char*)*argCount);
-        cpy_args[0] = pvPortMalloc(sizeof(APP_NAME));
-        cpy_args[0]=memcpy(cpy_args[0], APP_NAME, sizeof(APP_NAME));
-        for(;currArg<argCount-1; currArg++){
-            uint16_t len = strlen(args[currArg])+1;
-            cpy_args[currArg+1] = pvPortMalloc(len);
-            memcpy(cpy_args[currArg+1], args[currArg], len);
-        }
-    }
-        
-    TermProgram * prog = pvPortMalloc(sizeof(TermProgram));
-    prog->inputHandler = INPUT_handler;
-    prog->args = cpy_args;
-    prog->argCount = argCount;
-    TERM_sendVT100Code(handle, _VT100_RESET, 0); TERM_sendVT100Code(handle, _VT100_CURSOR_POS1, 0);
-    returnCode = xTaskCreate(TASK_main, APP_NAME, APP_STACK, handle, tskIDLE_PRIORITY + 1, &prog->task) ? TERM_CMD_EXIT_PROC_STARTED : TERM_CMD_EXIT_ERROR;
-    if(returnCode == TERM_CMD_EXIT_PROC_STARTED) TERM_attachProgramm(handle, prog);
-    return returnCode;
-}
 
 
 char * strdup(const char *s)
@@ -590,73 +566,24 @@ void die(TERMINAL_HANDLE * handle, const char* s) {
     editorClearScreen(handle);
     freeAlist();
     consoleBufferClose(handle);
-    TERM_killProgramm(handle);
+    TTE_exit(handle);
 }
 
 int editorReadKey(TERMINAL_HANDLE * handle) {
-
-    char c;
-    while (xStreamBufferReceive(handle->currProgram->inputStream,&c,1,portMAX_DELAY) != 1) {
-        // Ignoring EAGAIN to make it work on Cygwin.
-
-    }
-
-    // Check escape sequences, if first byte
-    // is an escape character then...
-    if (c == '\x1b') {
-        char seq[3];
-        if (xStreamBufferReceive(handle->currProgram->inputStream,&seq[0],1,portMAX_DELAY) != 1 ||
-            xStreamBufferReceive(handle->currProgram->inputStream,&seq[1],1,portMAX_DELAY) != 1)
-            return '\x1b';
-
-        if (seq[0] == '[') {
-            if (seq[1] >= '0' && seq[1] <= '9') {
-                if (xStreamBufferReceive(handle->currProgram->inputStream,&seq[2],1,portMAX_DELAY) != 1)
-                    return '\x1b';
-                if (seq[2] == '~') {
-                    switch (seq[1]) {
-                        // Home and End keys may be sent in many ways depending on the OS
-                        // \x1b[1~, \x1b[7~, \x1b[4~, \x1b[8~
-                        case '1':
-                        case '7':
-                            return HOME_KEY;
-                        case '4':
-                        case '8':
-                            return END_KEY;
-                        // Del key is sent as \x1b[3~
-                        case '3':
-                            return DEL_KEY;
-                        // Page Up and Page Down send '\x1b', '[', '5' or '6' and '~'.
-                        case '5': return PAGE_UP;
-                        case '6': return PAGE_DOWN;
-                    }
-                }
-            } else {
-                switch (seq[1]) {
-                    // Arrow keys send multiple bytes starting with '\x1b', '[''
-                    // and followed by an 'A', 'B', 'C' or 'D' depending on which
-                    // arrow is pressed.
-                    case 'A': return ARROW_UP;
-                    case 'B': return ARROW_DOWN;
-                    case 'C': return ARROW_RIGHT;
-                    case 'D': return ARROW_LEFT;
-                    // Home key can also be sent as \x1b[H
-                    case 'H': return HOME_KEY;
-                    // End key can also be sent as \x1b[F
-                    case 'F': return END_KEY;
-                }
-            }
-        } else if (seq[0] == 'O') {
-            switch (seq[1]) {
-                // Yes, Home key can ALSO be sent as \x1bOH
-                case 'H': return HOME_KEY;
-                // And... End key as \x1bOF
-                case 'F': return END_KEY;
-            }
-        }
-        return '\x1b';
-    } else {
-        return c;
+    //FIBER_termGetKey has already decoded the escape sequences into TTerm's key codes
+    uint16_t c = FIBER_termGetKey(handle, portMAX_DELAY);
+    switch (c) {
+        case _VT100_CURSOR_UP: return ARROW_UP;
+        case _VT100_CURSOR_DOWN: return ARROW_DOWN;
+        case _VT100_CURSOR_FORWARD: return ARROW_RIGHT;
+        case _VT100_CURSOR_BACK: return ARROW_LEFT;
+        case _VT100_KEY_POS1: return HOME_KEY;
+        case _VT100_KEY_END: return END_KEY;
+        case _VT100_KEY_DEL: return DEL_KEY;
+        case _VT100_KEY_PAGE_UP: return PAGE_UP;
+        case _VT100_KEY_PAGE_DOWN: return PAGE_DOWN;
+        case _VT100_RESET: return '\x1b';
+        default: return c;
     }
 }
 
@@ -2099,8 +2026,7 @@ void editorProcessKeypress(editor_config * ec, TERMINAL_HANDLE * handle) {
     static int quit_times = TTE_QUIT_TIMES;
 
     //int c = editorReadKey(handle);
-    uint16_t c;
-    xStreamBufferReceive(handle->currProgram->inputStream,&c,2,portMAX_DELAY);
+    uint16_t c = FIBER_termGetKey(handle, portMAX_DELAY);
 
     switch (c) {
         case '\r': // Enter key
@@ -2113,7 +2039,7 @@ void editorProcessKeypress(editor_config * ec, TERMINAL_HANDLE * handle) {
                 return;
             }
             editorFreeAll(ec);
-            TERM_killProgramm(handle);
+            TTE_exit(handle);
             break;
         case CTRL_KEY('s'):
             editorSave(ec, handle);
@@ -2264,8 +2190,7 @@ void printHelp(TERMINAL_HANDLE * handle) {
     ttprintf("-t | --use-tabs [file_name]                     Use tabs instead of spaces\r\n");
 
     ttprintf("\n\nFor now, usage of ISO 8859-1 is recommended.\r\n");
-    uint16_t c;
-    xStreamBufferReceive(handle->currProgram->inputStream,&c,2,portMAX_DELAY);
+    uint16_t c = FIBER_termGetKey(handle, portMAX_DELAY);
 }
 
 // > 0 if editor should load a file, 0 otherwise and -1 if the program should exit
@@ -2298,36 +2223,58 @@ int handleArgs(editor_config * ec, TERMINAL_HANDLE * handle, int argc, char* arg
     return 1;
 }
 
-static void TASK_main(void *pvParameters){
-    TERMINAL_HANDLE * handle = (TERMINAL_HANDLE*)pvParameters;
-    char ** argv = handle->currProgram->args;
-    uint8_t argc = handle->currProgram->argCount;
-    editor_config ec;
-    
-      
-    initEditor(&ec, handle);
-    
-    int arg_resonse = handleArgs(&ec,handle ,argc,argv);
-    if(arg_resonse>0){
-        editorOpen(&ec, handle, argv[argc-1]);
-    }else if(arg_resonse == -1){
-        freeAlist(&ec);
-        //consoleBufferClose(handle);
-        TERM_killProgramm(handle);
-    }
+//Where TTE_exit returns to: the editor quits from deep inside (Ctrl-Q, errors), as the old TERM_killProgramm did
+static jmp_buf * TTE_exitPoint = NULL;
 
-    editorSetStatusMessage(&ec, " Ctrl-Q to quit | Ctrl-S to save | (tte -h | --help for more info)");
-    
-    while(1){
-        editorRefreshScreen(&ec, handle);
-        editorProcessKeypress(&ec, handle);
-    }
-    
-    TERM_killProgramm(handle);
+static void TTE_exit(TERMINAL_HANDLE * handle){
+    if(TTE_exitPoint != NULL) longjmp(*TTE_exitPoint, 1);
 }
 
-static uint8_t INPUT_handler(TERMINAL_HANDLE * handle, uint16_t c){
-    if(handle->currProgram->inputStream==NULL) return TERM_CMD_EXIT_SUCCESS;
-    xStreamBufferSend(handle->currProgram->inputStream,&c,2,portMAX_DELAY);
-    return TERM_CMD_CONTINUE;
+static uint8_t CMD_main(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
+    //runs inline in the terminal task and reads keys from the serial terminal only
+    if(handle != TERM_handle){
+        ttprintf("tte only runs on the serial terminal\r\n");
+        return TERM_CMD_EXIT_ERROR;
+    }
+    //argv[0] is the program name, as the editor expects
+    uint8_t argc = argCount + 1;
+    char ** argv = pvPortMalloc(sizeof(char *) * argc);
+    if(argv == NULL) return TERM_CMD_EXIT_ERROR;
+    argv[0] = APP_NAME;
+    for(uint8_t i = 0; i < argCount; i++) argv[i + 1] = args[i];
+
+    editor_config * ec = pvPortMalloc(sizeof(editor_config));
+    if(ec == NULL){
+        vPortFree(argv);
+        return TERM_CMD_EXIT_ERROR;
+    }
+
+    jmp_buf exitPoint;
+    jmp_buf * previous = TTE_exitPoint;
+    if(setjmp(exitPoint) == 0){
+        TTE_exitPoint = &exitPoint;
+        TERM_sendVT100Code(handle, _VT100_RESET, 0); TERM_sendVT100Code(handle, _VT100_CURSOR_POS1, 0);
+
+        initEditor(ec, handle);
+
+        int arg_resonse = handleArgs(ec, handle, argc, argv);
+        if(arg_resonse > 0){
+            editorOpen(ec, handle, argv[argc-1]);
+        }else if(arg_resonse == -1){
+            freeAlist(ec);
+            TTE_exit(handle);
+        }
+
+        editorSetStatusMessage(ec, " Ctrl-Q to quit | Ctrl-S to save | (tte -h | --help for more info)");
+
+        while(1){
+            editorRefreshScreen(ec, handle);
+            editorProcessKeypress(ec, handle);
+        }
+    }
+    TTE_exitPoint = previous;
+
+    vPortFree(ec);
+    vPortFree(argv);
+    return TERM_CMD_EXIT_SUCCESS;
 }

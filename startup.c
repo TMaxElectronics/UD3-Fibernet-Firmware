@@ -57,8 +57,8 @@ void startServices(){
     prvSetupHardware();
     COMMS_init();
     
-    TERM_addCommand(CMD_getBLState, "getBLState", "shows the last bootloader exit code", 0, &TERM_cmdListHead);
-    TERM_addCommand(CMD_verify, "verify", "verifies a pic bootfile", 0, &TERM_cmdListHead);
+    TERM_addCommand(CMD_getBLState, "getBLState", "shows the last bootloader exit code", 0, &TERM_defaultList);
+    TERM_addCommand(CMD_verify, "verify", "verifies a pic bootfile", 0, &TERM_defaultList);
     
     //create the FS task. (checks for SD card connection/removal)
     xTaskCreate(FS_task, "fs Task", configMINIMAL_STACK_SIZE + 200, NULL , tskIDLE_PRIORITY + 1, NULL);

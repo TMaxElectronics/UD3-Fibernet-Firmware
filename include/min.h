@@ -197,6 +197,16 @@ void min_tx_byte(void * port, uint8_t byte);
 void min_tx_start(void * port, uint16_t on_wire_len);
 void min_tx_finished(void * port);
 
+// CALLBACK. Serialise min_send_frame() calls on one port: several tasks send on the same context, and a frame is
+// assembled in the context's tx buffer between min_tx_start() and min_tx_finished().
+void min_tx_lock(void * port);
+void min_tx_unlock(void * port);
+
+// Size of the buffer that holds a received transport frame until it is forwarded. Largest frame without stuff bytes:
+// 3 header bytes, id, 4 byte sequence number, length, 255 payload bytes, 4 byte CRC and EOF = 269 bytes. Up to 265 of
+// them can be followed by a stuff byte (one per two 0xaa bytes in a row), so 132 more.
+#define MIN_FORWARD_BUFFER_SIZE                     (269U + 133U)
+
 // Initialize a MIN context ready for receiving bytes from a serial link
 // (Can have multiple MIN contexts)
 void min_init_context(struct min_context *self, void * port);

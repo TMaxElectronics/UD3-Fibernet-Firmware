@@ -12,9 +12,10 @@ const char * SYS_BOOTCODES[] = {"BOOTLOADER_EXIT_NOSD", "BOOTLOADER_EXIT_SD_INIT
 
 //a non scheduler dependent wait function. Used in exception handlers where no interrupts are enabled
 void SYS_waitCP0(uint16_t length){
-    uint32_t currCount = _CP0_GET_COUNT();
-    uint32_t targetTime = currCount + length * (configCPU_CLOCK_HZ / 2000);
-    while(_CP0_GET_COUNT() < targetTime);
+    uint32_t startCount = _CP0_GET_COUNT();
+    uint32_t ticks = length * (configCPU_CLOCK_HZ / 2000);
+    //compare the elapsed time, so the core timer overflowing during the wait doesn't matter
+    while((_CP0_GET_COUNT() - startCount) < ticks);
 }
 
 

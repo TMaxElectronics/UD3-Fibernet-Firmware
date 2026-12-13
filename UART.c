@@ -156,6 +156,7 @@ void UART_sendBytes(uint8_t * data, uint32_t length, unsigned freeAfterSend){
     //wait for the DMA to become available (this should never happen as the only task calling this is the UART_sendTask, but just incase somebody tries to send data directly)
     if(!xSemaphoreTake(UART_txDMA, 1000)){ 
         UART_sendString("\r\nUART TX DMA start timeout!\r\n", 1);
+        if(freeAfterSend) vPortFree(data);
         return;
     }
     
@@ -168,11 +169,13 @@ void UART_sendBytes(uint8_t * data, uint32_t length, unsigned freeAfterSend){
     
     //wait for the dma to finish
     if(!xSemaphoreTake(UART_txDMA, 1000)){ 
+        //stop the transfer before the buffer is freed
+        DCH2CONCLR = _DCH2CON_CHEN_MASK;
         UART_sendString("\r\nUART TX DMA finish timeout!\r\n", 1);
     }
     
-    //if the buffer we are transmitting expects to bee freed do so
-    if(freeAfterSend) vPortFree(PA_TO_KVA1(DCH2SSA));
+    //if the buffer we are transmitting expects to be freed do so
+    if(freeAfterSend) vPortFree(data);
     
     //return the DMA state to avaiable
     xSemaphoreGive(UART_txDMA);
@@ -235,19 +238,39 @@ void UART_sendString(char *data, unsigned newLine){
     }
 }
 
+//longest text a single print call can produce, longer output is cut off
+#define UART_PRINT_BUFFER_SIZE 512
+
+//format the text and send it to the debug min ID, split into as many frames as needed
+static uint32_t UART_vprintDebugFrames(const char * format, va_list arg){
+    char * buff = pvPortMalloc(UART_PRINT_BUFFER_SIZE);
+    if(buff == NULL) return 0;
+    
+    int length = vsnprintf(buff, UART_PRINT_BUFFER_SIZE, format, arg);
+    if(length < 0) length = 0;
+    if(length >= UART_PRINT_BUFFER_SIZE) length = UART_PRINT_BUFFER_SIZE - 1;
+    
+    uint32_t sent = 0;
+    while(sent < length){
+        uint32_t chunk = length - sent;
+        if(chunk > MAX_PAYLOAD) chunk = MAX_PAYLOAD;
+        min_send_frame(COMMS_UART, MIN_ID_DEBUG, (uint8_t *) &buff[sent], chunk);
+        sent += chunk;
+    }
+    
+    vPortFree(buff);
+    return length;
+}
+
 uint32_t UART_printDebug(char * format, ...){
-    //surely the must be a better way to do this
 #ifdef UART_ALLOW_DEBUG
     va_list arg;
     va_start (arg, format);
-    
-    uint8_t * buff = (uint8_t*) pvPortMalloc(256);
-    uint32_t length = vsprintf(buff, format, arg);
-    min_send_frame(COMMS_UART, MIN_ID_DEBUG, buff, length);
-    vPortFree(buff);
-    //if(!xQueueSend(UART_sendQueue, &buff, 10)) vPortFree(buff);
-    
+    uint32_t length = UART_vprintDebugFrames(format, arg);
     va_end (arg);
+    return length;
+#else
+    return 0;
 #endif
 }
 
@@ -255,34 +278,16 @@ uint32_t UART_printDebug(char * format, ...){
 uint32_t UART_print(char * format, ...){
     va_list arg;
     va_start (arg, format);
-    
-    uint8_t * buff = (uint8_t*) pvPortMalloc(256);
-    uint32_t length = vsprintf(buff, format, arg);
-    
-    configASSERT(length < 256);
-    
-    min_send_frame(COMMS_UART, MIN_ID_DEBUG, buff, length);
-    
-    vPortFree(buff);
-    
+    uint32_t length = UART_vprintDebugFrames(format, arg);
     va_end (arg);
     return length;
 }
 
-//send data to the debug min ID
+//send data to the debug min ID (TTerm print function, the port is unused)
 uint32_t UART_termPrint(void * port, char * format, ...){
     va_list arg;
     va_start (arg, format);
-    
-    uint8_t * buff = (uint8_t*) pvPortMalloc(256);
-    uint32_t length = vsprintf(buff, format, arg);
-    
-    configASSERT(length < 256);
-    
-    min_send_frame(COMMS_UART, MIN_ID_DEBUG, buff, length);
-    
-    vPortFree(buff);
-    
+    uint32_t length = UART_vprintDebugFrames(format, arg);
     va_end (arg);
     return length;
 }
@@ -290,6 +295,10 @@ uint32_t UART_termPrint(void * port, char * format, ...){
 //write data into the transmit queue
 void UART_queBuffer(uint8_t * data, uint32_t length, unsigned freeAfterSend){
     UART_SENDQUE_ELEMENT * toSendData = pvPortMalloc(sizeof(UART_SENDQUE_ELEMENT));
+    if(toSendData == NULL){
+        if(freeAfterSend) vPortFree(data);
+        return;
+    }
     toSendData->dataLength = length;
     toSendData->data = data;
     toSendData->freeAfterSend = freeAfterSend;
@@ -308,6 +317,7 @@ uint32_t UART_queEmpty(){
 }
 
 void UART_setBaud(uint64_t newBaud){
+    if(newBaud == 0) return;
     if(newBaud > 250000){
         U2MODEbits.BRGH = 1;
         U2BRG = (configPERIPHERAL_CLOCK_HZ / (4 * newBaud)) - 1;

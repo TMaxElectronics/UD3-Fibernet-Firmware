@@ -3557,15 +3557,29 @@ FIL * f_open (
 #endif
 	DEF_NAMBUF
 
+	/* Modified: the file object is allocated here and returned, NULL on any error (f_close() frees it) */
     FIL * fp = pvPortMalloc(sizeof(FIL));
-	//if (!fp) return FR_INVALID_OBJECT;
+	if (!fp) return NULL;
 
 	/* Get logical drive number */
 	mode &= FF_FS_READONLY ? FA_READ : FA_READ | FA_WRITE | FA_CREATE_ALWAYS | FA_CREATE_NEW | FA_OPEN_ALWAYS | FA_OPEN_APPEND;
-	res = find_volume(&path, &fs, mode);
+	res = find_volume(&path, &fs, mode);	/* Locks the volume if it succeeds */
 	if (res == FR_OK) {
 		dj.obj.fs = fs;
+#if FF_USE_LFN == 3
+		/* INIT_NAMBUF() would return an FRESULT from here: allocate the LFN buffer ourselves */
+		lfn = ff_memalloc((FF_MAX_LFN+1)*2);
+		if (!lfn) {
+			vPortFree(fp);
+#if FF_FS_REENTRANT
+			unlock_fs(fs, FR_NOT_ENOUGH_CORE);
+#endif
+			return NULL;
+		}
+		fs->lfnbuf = lfn;
+#else
 		INIT_NAMBUF(fs);
+#endif
 		res = follow_path(&dj, path);	/* Follow the file path */
 #if !FF_FS_READONLY	/* Read/Write configuration */
 		if (res == FR_OK) {
@@ -3723,8 +3737,11 @@ FIL * f_open (
 	if (res != FR_OK){
         fp->obj.fs = 0;	/* Invalidate file object on error */
         vPortFree(fp);
-        return NULL;
-    } 
+        fp = NULL;
+    }
+#if FF_FS_REENTRANT
+	if (res != FR_TIMEOUT) unlock_fs(fs, res);	/* Unlock the volume (find_volume() didn't lock it on a timeout) */
+#endif
     return fp;
 }
 
@@ -6273,7 +6290,7 @@ static void putc_bfd (		/* Buffered write with code conversion */
 		}
 	}
 	tp = (TCHAR*)pb->bs;
-	dc = tchar2uni(&tp);	/* UTF-8 ==> UTF-16 */
+	dc = tchar2uni((const TCHAR**)&tp);	/* UTF-8 ==> UTF-16 */
 	if (dc == 0xFFFFFFFF) return;
 	wc = (WCHAR)dc;
 	hs = (WCHAR)(dc >> 16);

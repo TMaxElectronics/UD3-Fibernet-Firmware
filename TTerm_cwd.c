@@ -34,15 +34,17 @@ uint8_t CMD_cat(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     
     if(argCount==0) return TERM_CMD_EXIT_SUCCESS;
     
-    uint8_t* buffer = pvPortMalloc(BUFFER_SIZE);
-
-    if(buffer==NULL) {
-        ttprintf("Cannot allocate memory\r\n");
-        return TERM_CMD_EXIT_SUCCESS;
-    }
-    
     if(argCount==1){ 
+        //print a file
+        uint8_t* buffer = pvPortMalloc(BUFFER_SIZE);
         char * filePath = FS_newCWD(handle->cwdPath, args[0]);
+        if(buffer == NULL || filePath == NULL){
+            ttprintf("Cannot allocate memory\r\n");
+            vPortFree(buffer);
+            vPortFree(filePath);
+            return TERM_CMD_EXIT_SUCCESS;
+        }
+        
         FIL* fp = f_open(filePath,FA_READ);
         if(!fp){
             ttprintf("Error file open\r\n");
@@ -50,7 +52,7 @@ uint8_t CMD_cat(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
             vPortFree(buffer);
             return TERM_CMD_EXIT_SUCCESS;
         }
-        while(f_gets(buffer,BUFFER_SIZE,fp) !=  0 ){
+        while(f_gets((TCHAR*) buffer,BUFFER_SIZE,fp) !=  0 ){
             ttprintf("%s", buffer);  
             vTaskDelay(10);
         }
@@ -59,10 +61,9 @@ uint8_t CMD_cat(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
         vPortFree(filePath);
         
     } else if(argCount>2){
+        //cat [files...] > / >> [output file]
         uint8_t n_files = argCount-2;
         
-        FIL* fp;
-
         BYTE mode;
         if(strcmp(args[argCount-2], ">")==0){
             mode = FA_WRITE | FA_CREATE_ALWAYS;
@@ -70,44 +71,61 @@ uint8_t CMD_cat(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
             mode = FA_WRITE | FA_OPEN_APPEND;
         }else{
             ttprintf("Syntax error\r\n");
-            vPortFree(buffer);
+            return TERM_CMD_EXIT_SUCCESS;
         }
-        FIL* out;
+        
+        uint8_t* buffer = pvPortMalloc(BUFFER_SIZE);
         char * filePath = FS_newCWD(handle->cwdPath, args[argCount-1]);
-        out = f_open(filePath,mode);
+        if(buffer == NULL || filePath == NULL){
+            ttprintf("Cannot allocate memory\r\n");
+            vPortFree(buffer);
+            vPortFree(filePath);
+            return TERM_CMD_EXIT_SUCCESS;
+        }
+        
+        FIL* out = f_open(filePath,mode);
+        vPortFree(filePath);
         if(!out){
             ttprintf("Error creating file\r\n");
             vPortFree(buffer); 
-            vPortFree(filePath);
+            return TERM_CMD_EXIT_SUCCESS;
         }
-        uint32_t bytes_read;
-        uint32_t bytes_write;
+        
+        UINT bytes_read;
+        UINT bytes_write;
         uint32_t bytes_sum=0;
         FRESULT res_read;
-        FRESULT res_write;
+        FRESULT res_write = FR_OK;
         uint8_t i;
         for(i=0;i<n_files;i++){
             char * readFilePath = FS_newCWD(handle->cwdPath, args[i]);
-            fp = f_open(readFilePath,FA_READ);
+            FIL* fp = (readFilePath != NULL) ? f_open(readFilePath,FA_READ) : NULL;
+            vPortFree(readFilePath);
             if(!fp){
-                ttprintf("Error file open\r\n");
-                vPortFree(buffer);
-                vPortFree(readFilePath);
-                return TERM_CMD_EXIT_SUCCESS;
+                ttprintf("Error file open: \"%s\"\r\n", args[i]);
+                break;
             }
         
+            bytes_read = 0;
+            bytes_write = 0;
             do{
                 res_read = f_read(fp, buffer, BUFFER_SIZE, &bytes_read);
+                if(res_read != FR_OK || bytes_read == 0) break;
                 res_write = f_write(out, buffer, bytes_read, &bytes_write);
                 bytes_sum += bytes_write;
-            }while(res_read == FR_OK && res_write == FR_OK && bytes_read);
-            vPortFree(readFilePath);
+            }while(res_write == FR_OK && bytes_write == bytes_read);
             f_close(fp);
+            
+            if(res_write != FR_OK || bytes_write != bytes_read){
+                ttprintf("Error writing the output file\r\n");
+                break;
+            }
         }
-        vPortFree(filePath);
         vPortFree(buffer);
         ttprintf("%u bytes written\r\n", bytes_sum);
         f_close(out); 
+    }else{
+        ttprintf("Syntax error\r\n");
     }
     
     return TERM_CMD_EXIT_SUCCESS;
@@ -138,8 +156,8 @@ void conv_esc(char * ptr){
                 char * cpy_dest = ptr + 1;     
                 while(*cpy_source){
                     *cpy_dest = *cpy_source;
-                    *cpy_dest++;
-                    *cpy_source++;
+                    cpy_dest++;
+                    cpy_source++;
                 }
                 if(*cpy_source == 0) *cpy_dest = 0;
             }
@@ -169,23 +187,21 @@ uint8_t CMD_echo(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
             ttprintf("Syntax error\r\n");
             return TERM_CMD_EXIT_SUCCESS;
         }
-        FIL* out;
+        FIL* out = NULL;
         char * filePath = FS_newCWD(handle->cwdPath, args[argCount-1]);
-
-        out = f_open(filePath,mode);
+        if(filePath != NULL) out = f_open(filePath,mode);
+        vPortFree(filePath);
         if(!out){
-            vPortFree(filePath);
             ttprintf("Error creating file\r\n");
             return TERM_CMD_EXIT_SUCCESS;
         }
         if(argCount==3){  
             conv_esc(args[0]);
-            ttprintf(args[0]);
+            ttprintf("%s", args[0]);
             f_puts(args[0], out);
         }
         
         f_close(out);
-        vPortFree(filePath);
     }
 
     return TERM_CMD_EXIT_SUCCESS;
@@ -259,6 +275,7 @@ uint8_t CMD_cd(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     //generate the new CWD path. This can include this like ../ and ./
     char * oldPath = handle->cwdPath;
     char * newCWD = FS_newCWD(oldPath, args[0]);
+    if(newCWD == NULL) return TERM_CMD_EXIT_ERROR;
     
     //check if the new path is valid
     DIR temp;
@@ -266,7 +283,7 @@ uint8_t CMD_cd(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     if(res == FR_OK){
         f_closedir(&temp);
         
-        //update the cwd Path in the FTP_CLIENT_HANDLE
+        //update the cwd path of the terminal handle
         vPortFree(handle->cwdPath);
         handle->cwdPath = newCWD;
 
@@ -287,6 +304,7 @@ uint8_t CMD_mkdir(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     DIR dir;
 
     char * dirPath = FS_newCWD(handle->cwdPath, args[0]);
+    if(dirPath == NULL) return TERM_CMD_EXIT_ERROR;
     
     //check if the directory exists
     res = f_opendir(&dir, dirPath);

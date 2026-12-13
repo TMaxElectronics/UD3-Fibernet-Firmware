@@ -1,6 +1,11 @@
 #include <xc.h>
 #include <stdint.h>
 
+//largest data record (in bytes) THEX_parseString() accepts: dataBuffer must hold this many bytes
+#define THEX_MAX_DATA 64
+//line buffer that holds the longest accepted record: ':', count, address, type, data, checksum, CRLF and NUL
+#define THEX_LINE_BUFFER_SIZE (11 + 2 * THEX_MAX_DATA + 3)
+
 typedef enum{
     THEX_OK,
     THEX_EOF,

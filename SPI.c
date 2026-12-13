@@ -51,31 +51,30 @@ void SPI_init(SPI_HANDLE * handle, volatile uint32_t* SDOPin, uint8_t SDIPin, ui
     SPICONbits.DISSDO = 0;
     SPICONbits.SSEN = 0;
     
+    //SPI modes (CKP = clock idle level, CKE = 1: output changes on active->idle edge).
+    //The input is sampled at the end of the data output time (SMP = 1) in every mode: the cases used to fall through
+    //to the default, so that is the setting the SD card and the LAN9250 have always been running with.
+    SPICONbits.SMP = 1;
     switch(spiMode){
-        case 0:
-            SPICONbits.CKP = 0;    //set up for spi mode 0
-            SPICONbits.CKE = 1;
-            SPICONbits.SMP = 0;
-            
         case 1:
-            SPICONbits.CKP = 0;    //set up for spi mode 0
+            SPICONbits.CKP = 0;
             SPICONbits.CKE = 0;
-            SPICONbits.SMP = 0;
+            break;
             
         case 2:
-            SPICONbits.CKP = 1;    //set up for spi mode 0
-            SPICONbits.CKE = 0;
-            SPICONbits.SMP = 0;
+            SPICONbits.CKP = 1;
+            SPICONbits.CKE = 1;
+            break;
             
         case 3:
-            SPICONbits.CKP = 1;    //set up for spi mode 0
-            SPICONbits.CKE = 1;
-            SPICONbits.SMP = 0;
+            SPICONbits.CKP = 1;
+            SPICONbits.CKE = 0;
+            break;
             
+        case 0:
         default:    //mode 0 if any others are selected
             SPICONbits.CKP = 0;
             SPICONbits.CKE = 1;
-            SPICONbits.SMP = 1;
             break;
     }
     

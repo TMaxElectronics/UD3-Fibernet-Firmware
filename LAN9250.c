@@ -5,6 +5,7 @@
 #include "FreeRTOS.h"
 #include "FreeRTOS_IP.h"
 #include "FreeRTOS_IP_Private.h"
+#include "NetworkBufferManagement.h"
 #include "task.h"
 #include "semphr.h"
 #include "SPI.h"
@@ -231,19 +232,34 @@ static void ETH_run( void *pvParameters ){
     }
 }
 
+//read a packet's data out of the RX data FIFO and throw it away, so the FIFO stays in step with the status FIFO
+static void ETH_discardRXData(uint16_t packetSize){
+    uint16_t words = (packetSize + 3) / 4;
+    while(words--) ETH_readReg(LAN9250_RX_DATA_FIFO);
+}
+
 NetworkBufferDescriptor_t * ETH_readFrame(){
     //check if there is even a packet in the fifo, if not return NULL so the caller knows that we are done receiving anything
     if(!ETH_rxDataAvailable()) return NULL;
     
     //read the rx status FiFo, to get info on the next packet
-    RX_STATUS_DATA * s = pvPortMalloc(sizeof(RX_STATUS_DATA));
-    *((uint32_t *)s) = ETH_readReg(LAN9250_RX_STAT_FIFO); //your typecast protection is no match for my pointers old man
+    union{
+        uint32_t raw;
+        RX_STATUS_DATA status;
+    } s;
+    s.raw = ETH_readReg(LAN9250_RX_STAT_FIFO);
     
-    //TODO check for errors in the RX_STATUS_DATA 
+    //frames with errors (CRC, too long, runt, ...) are dropped. Their data is still in the FIFO though
+    if(s.status.errorStatus || s.status.packetSize == 0){
+        ETH_discardRXData(s.status.packetSize);
+        return NULL;
+    }
     
     //allocate a buffer for the new packet
-    NetworkBufferDescriptor_t * ret = pxGetNetworkBufferWithDescriptor(s->packetSize, 0);
+    NetworkBufferDescriptor_t * ret = pxGetNetworkBufferWithDescriptor(s.status.packetSize, 0);
     if(ret == NULL){ 
+        //we have to read the data anyway, otherwise the next status word wouldn't match the data in the FIFO
+        ETH_discardRXData(s.status.packetSize);
         COMMS_pushAlarm(ALARM_PRIO_CRITICAL, "LAN9250 rx buffer failed", ALARM_NO_VALUE);
         UART_printDebug("RX buffer allocation failed!\r\n");
         return NULL;
@@ -266,20 +282,17 @@ NetworkBufferDescriptor_t * ETH_readFrame(){
     //perform the read
     uint8_t * dst = ret->pucEthernetBuffer;
     uint16_t currByte = 0;
-    for(currByte = 0; currByte < s->packetSize;currByte++){
+    for(currByte = 0; currByte < s.status.packetSize;currByte++){
         SPI2BUF = 0xff;
         while(SPI2STAT & _SPI2STAT_SPIBUSY_MASK);
         dst[currByte] = SPI2BUF;
     }
     
     //the LAN only accepts communication in entire words, so we need to read any potential padding bytes
-    uint8_t remaining = 4 - (s->packetSize % 4);
+    uint8_t remaining = 4 - (s.status.packetSize % 4);
     if(remaining != 4) while(remaining--) SPI_send(ETH_spi, 0xff);
     
-    
-    //set the CS and free the data status data struct
     ETH_CS = 1;
-    vPortFree(s);
     
     return ret;
 }
@@ -335,8 +348,9 @@ BaseType_t ETH_writePacket(uint8_t * data, uint16_t length){
     if(data == 0 || length == 0) return pdFALSE;
     
     if(!xSemaphoreTake(ETH_commsSem, 1000)){ 
-        return pdFALSE; //SPI comms never became available
+        //SPI comms never became available
         COMMS_pushAlarm(ALARM_PRIO_CRITICAL, "LAN9250 couldn't get semaphore for tx", ALARM_NO_VALUE);
+        return pdFALSE;
     }
     
     //return if no space is available

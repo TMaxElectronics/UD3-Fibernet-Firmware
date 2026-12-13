@@ -26,15 +26,37 @@
 
 #include "include/THex.h"
 
+//length of the record text, without the line ending
+static uint32_t THEX_lineLength(const char * string){
+    uint32_t len = 0;
+    while(string[len] != 0 && string[len] != '\r' && string[len] != '\n') len++;
+    return len;
+}
+
+static unsigned THEX_isHexDigit(char c){
+    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+}
+
+/*
+ * Parses one record (line) of an Intel HEX file. The line may end in CRLF, LF or nothing.
+ * Returns the (physical) address of the data for a data record (dataBuffer then holds *chunkSize bytes), THEX_EOF for
+ * the end record, THEX_OK for records without data, or an error code (THEX_CHKSM_ERROR, THEX_INCOMPATIBLE_STRING,
+ * THEX_INVALID_ADDRESS).
+ * dataBuffer must have room for THEX_MAX_DATA bytes: longer records are rejected.
+ */
 uint32_t THEX_parseString(THexFileInfo * currFile, char * string, uint32_t * chunkSize, uint8_t * dataBuffer){
     if(string[0] != ':') return THEX_INCOMPATIBLE_STRING;
     
     if(!THEX_verifyChecksum(string)) return THEX_CHKSM_ERROR;
     
+    //the record must be exactly as long as its byte count says: ':' count(2) address(4) type(2) data checksum(2)
+    uint8_t byteCount = ahtofc(&string[1]);
+    if(THEX_lineLength(string) != 11U + 2U * byteCount) return THEX_INCOMPATIBLE_STRING;
+    if(byteCount > THEX_MAX_DATA) return THEX_INCOMPATIBLE_STRING;
+    
     //NULL file info means we just verify checksums
     if(currFile == 0) return THEX_OK;
     
-    uint8_t byteCount = ahtofc(&string[1]);
     uint16_t address = ahtous(&string[3]);
     
     uint8_t currByte = 0;
@@ -53,11 +75,11 @@ uint32_t THEX_parseString(THexFileInfo * currFile, char * string, uint32_t * chu
             *chunkSize = byteCount;
             return currFile->addressOffset | address;
         case 1:
-            //UART_print("EOF\r\n");
             return THEX_EOF;
         case 4:
-            currFile->addressOffset = ahtous(&string[9]) << 16;
-            //UART_print("extended address. new base address = 0x%08x\r\n", currFile->addressOffset);
+            //extended linear address: the upper 16 bits of all following addresses
+            if(byteCount != 2) return THEX_INCOMPATIBLE_STRING;
+            currFile->addressOffset = (uint32_t) ahtous(&string[9]) << 16;
             break;
         default:
             return THEX_INCOMPATIBLE_STRING;
@@ -73,42 +95,37 @@ uint8_t ahtofc(char * data){
     return (ahtohc(data[0]) << 4) | ahtohc(data[1]);
 }
 
+//converts one hex digit. Callers check the digits first (THEX_verifyChecksum), anything else gives 0
 uint8_t ahtohc(char data){
     switch(data){
         case '0' ... '9':
-            return data - 48;
+            return data - '0';
         case 'A' ... 'F':
-            return data - 55;
+            return data - 'A' + 10;
         case 'a' ... 'f':
-            return data - 87;
+            return data - 'a' + 10;
+        default:
+            return 0;
     }
 }
 
+//checks that the record consists of whole hex bytes and that they add up to 0 (the last byte is the checksum)
 unsigned THEX_verifyChecksum(char * string){
-    uint16_t acc = 0;
-    uint32_t chksm = 0;
+    uint32_t len = THEX_lineLength(string);
     
-    if(string[0] == 0 || string[1] == 0 || string[2] == 0) return 0;
+    //':' followed by at least count, address, type and checksum, and only whole bytes
+    if(len < 11 || ((len - 1) % 2) != 0) return 0;
     
-    //skip the first character (:), and start parsing at start + 3 - 2
-    string += 2;
-    while(*(++string) != 0){
-        if((acc++ % 2) == 0){
-            chksm += ahtofc(string-2);
-        }
-    }
-    if((acc++ % 2) != 0){
-        //check if we had an even number of bytes, in other words:
-        //make sure that there is no half byte nibble in the string
-        return 0;
+    uint32_t i;
+    for(i = 1; i < len; i++){
+        if(!THEX_isHexDigit(string[i])) return 0;
     }
     
-    uint8_t res = chksm & 0xff;
-    if(res != 0){ 
-        //UART_print("checksum check failed: 0x%08x & 0xff = 0x%02x != 0\r\n", chksm, res);
-        return 0;
+    uint8_t sum = 0;
+    for(i = 1; i < len; i += 2){
+        sum += ahtofc(&string[i]);
     }
-    return 1;
+    return sum == 0;
 }
 
 unsigned THEX_isAddressValid(uint32_t addr){

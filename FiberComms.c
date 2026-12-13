@@ -22,6 +22,8 @@
 #include "startup.h"
 #include "TTerm_cmd.h"
 #include "FreeRTOS/Core/include/stream_buffer.h"
+#include "semphr.h"
+#include "task.h"
 #include "apps/apps.h"
 #include "LED.h"
 
@@ -30,23 +32,40 @@ struct min_context * COMMS_UDP;
 struct min_context * COMMS_UART;
 struct freertos_sockaddr lastClient;
 uint32_t clientLength = sizeof(lastClient);
-Socket_t dataSocket;
+static volatile unsigned haveClient = pdFALSE;     //set once a host has sent us anything, until then lastClient is invalid
+Socket_t dataSocket = NULL;
 TERMINAL_HANDLE * term;
 uint8_t dhcpEnable = pdTRUE;
 ConnStats ConnectionStats;
 
 StreamBufferHandle_t streamRx;
 
+//one mutex per MIN context, see min_tx_lock()
+static SemaphoreHandle_t udpTxMutex;
+static SemaphoreHandle_t uartTxMutex;
+
 #define STREAM_SIZE 255
+
+//shortest MIN frame we can get: 3 header bytes, id, length, 4 byte crc, EOF
+#define MIN_FRAME_MIN_LENGTH 10
+//offset of the length byte in a transport frame (3 header bytes, id, 4 byte sequence number)
+#define MIN_TRANSPORT_LENGTH_OFFSET 8
 
 void Term_task(void *pvParameters);
 
 
 
 void COMMS_init(){
+    //create the tx locks before anything can send a frame
+    udpTxMutex = xSemaphoreCreateMutex();
+    uartTxMutex = xSemaphoreCreateMutex();
+    configASSERT(udpTxMutex != NULL && uartTxMutex != NULL);
+
     //initialize min contexts
     COMMS_UDP = pvPortMalloc(sizeof(struct min_context));
     COMMS_UART = pvPortMalloc(sizeof(struct min_context));
+    memset(COMMS_UDP, 0, sizeof(struct min_context));
+    memset(COMMS_UART, 0, sizeof(struct min_context));
     min_init_context(COMMS_UDP, COMMS_UDP);
     min_init_context(COMMS_UART, COMMS_UART);
     
@@ -101,21 +120,32 @@ void COMMS_udpDataHandler(void * params){
 	FreeRTOS_bind( dataSocket, &dataPort, sizeof( dataPort ) );
 
 	while(1){
+        //get a new buffer if the last one was handed to the UART
+        if(udpData == NULL){
+            udpData = pvPortMalloc(COMMS_UDP_BUFFER_SIZE);
+            if(udpData == NULL){
+                vTaskDelay(pdMS_TO_TICKS(10));
+                continue;
+            }
+        }
+
 		receivedDataLength = FreeRTOS_recvfrom(dataSocket, udpData, COMMS_UDP_BUFFER_SIZE, 0, &lastClient, &clientLength);
-        
+
         //check if we have received data or are here because of a timeout
         if(receivedDataLength > 0){
-            
+            haveClient = pdTRUE;
+
             //do a quick check on the received data. If it is a valid min frame and has the transport bit set we can immediately forward it without checking anything
-            uint16_t length = min_checkUDPFrame(udpData);
+            uint16_t length = min_checkUDPFrame(udpData, receivedDataLength);
             ConnectionStats.rxPacketsTotal++;
             ConnectionStats.rxBytesLast += receivedDataLength;
-            
+
             if(UART_bootloader==pdFALSE){
                 if(length <= MAX_PAYLOAD){
+                    //the UART frees the buffer once it is sent
                     UART_queBuffer(udpData, receivedDataLength, 1);
                     LED_ethPacketReceivedHook();
-                    udpData = pvPortMalloc(COMMS_UDP_BUFFER_SIZE);
+                    udpData = NULL;
                 }else if(length == MIN_NON_TRANSPORT_FRAME){
                     //if it is a non transport min frame we have to deal with it properly
                     min_poll(COMMS_UDP, udpData, receivedDataLength);
@@ -151,15 +181,21 @@ void COMMS_udpDiscoverHandler(void * params){
         if(receivedDataLength == sizeof(FIND_queryString)){
             if(memcmp(udpData, FIND_queryString, sizeof(FIND_queryString)) == 0){
                 ConnectionStats.findPacketsTotal ++;
-                
-                uint8_t * response = pvPortMalloc(FIND_MAX_RESPONSE_SIZE);
-                uint8_t * IPAdrr = pvPortMalloc(16);
-                const uint8_t * MACAdrr = FreeRTOS_GetMACAddress();
-                uint32_t ulIPAddress, ulNetMask, ulGatewayAddress, ulDNSServerAddress;
-                FreeRTOS_GetAddressConfiguration(&ulIPAddress, &ulNetMask, &ulGatewayAddress, &ulDNSServerAddress);
-                FreeRTOS_inet_ntoa(ulIPAddress, IPAdrr);
-                uint16_t length = snprintf(response,FIND_MAX_RESPONSE_SIZE, "FIND=1;IP=%s;HWADDR=%02x:%02x:%02x:%02x:%02x:%02x;DeviceName=%s;SN=%s;deviceType=UD3;", IPAdrr, MACAdrr[0], MACAdrr[1], MACAdrr[2], MACAdrr[3], MACAdrr[4], MACAdrr[5], UD3_name, UD3_sn);
-                FreeRTOS_sendto(dataSocket, response, length, 0, &discoverClient, dClientLength);
+
+                //on the heap: this task has very little stack
+                char * response = pvPortMalloc(FIND_MAX_RESPONSE_SIZE);
+                char * IPAdrr = pvPortMalloc(16);
+                if(response != NULL && IPAdrr != NULL){
+                    const uint8_t * MACAdrr = FreeRTOS_GetMACAddress();
+                    uint32_t ulIPAddress, ulNetMask, ulGatewayAddress, ulDNSServerAddress;
+                    FreeRTOS_GetAddressConfiguration(&ulIPAddress, &ulNetMask, &ulGatewayAddress, &ulDNSServerAddress);
+                    FreeRTOS_inet_ntoa(ulIPAddress, IPAdrr);
+                    int length = snprintf(response, FIND_MAX_RESPONSE_SIZE, "FIND=1;IP=%s;HWADDR=%02x:%02x:%02x:%02x:%02x:%02x;DeviceName=%s;SN=%s;deviceType=UD3;", IPAdrr, MACAdrr[0], MACAdrr[1], MACAdrr[2], MACAdrr[3], MACAdrr[4], MACAdrr[5], UD3_name, UD3_sn);
+                    if(length >= FIND_MAX_RESPONSE_SIZE) length = FIND_MAX_RESPONSE_SIZE - 1;
+
+                    //answer from the data socket, so the host sees the port it has to talk to
+                    if(length > 0 && dataSocket != NULL) FreeRTOS_sendto(dataSocket, response, length, 0, &discoverClient, dClientLength);
+                }
                 vPortFree(response);
                 vPortFree(IPAdrr);
             }
@@ -169,14 +205,21 @@ void COMMS_udpDiscoverHandler(void * params){
 
 //send data to the last client we got a packet from
 void COMMS_sendDataToLastClient(uint8_t * data, uint16_t dataLength){
+    //nobody to send it to yet
+    if(!haveClient || dataSocket == NULL) return;
     if(!ETH_CheckLinkUp()) return;
     FreeRTOS_sendto(dataSocket, data, dataLength, 0, &lastClient, clientLength);
 }
 
 //quickly check if a received UDP packet is a min transport frame, a normal min frame or something entirely different (This does mean that min frames have to be aligned to a single UDP packet)
-uint16_t min_checkUDPFrame(uint8_t * data){
+uint16_t min_checkUDPFrame(uint8_t * data, int32_t length){
+    if(length < MIN_FRAME_MIN_LENGTH) return MIN_FRAME_INVALID;
     if(data[0] != 0xaa || data[1] != 0xaa || data[2] != 0xaa) return MIN_FRAME_INVALID;
-    if(data[3] & 0x80U) return data[8]; //return length if the frame needs to be forwarded
+    if(data[3] & 0x80U){
+        //a transport frame has the 4 byte sequence number before the length
+        if(length <= MIN_TRANSPORT_LENGTH_OFFSET) return MIN_FRAME_INVALID;
+        return data[MIN_TRANSPORT_LENGTH_OFFSET]; //return length if the frame needs to be forwarded
+    }
     return MIN_NON_TRANSPORT_FRAME;
 }
 
@@ -232,7 +275,24 @@ uint32_t min_time_ms(){
 }
 
 uint16_t min_tx_space(void * port){
-    return xPortGetFreeHeapSize();
+    //frames are buffered on the heap, so the free heap is our tx space
+    size_t freeHeap = xPortGetFreeHeapSize();
+    return (freeHeap > 0xffff) ? 0xffff : (uint16_t) freeHeap;
+}
+
+static SemaphoreHandle_t COMMS_txMutexFor(void * port){
+    return (port == COMMS_UART) ? uartTxMutex : udpTxMutex;
+}
+
+void min_tx_lock(void * port){
+    //before the scheduler runs there is only one context, and blocking isn't possible
+    if(xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) return;
+    xSemaphoreTake(COMMS_txMutexFor(port), portMAX_DELAY);
+}
+
+void min_tx_unlock(void * port){
+    if(xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) return;
+    xSemaphoreGive(COMMS_txMutexFor(port));
 }
 
 void min_tx_byte(void * port, uint8_t byte){
@@ -247,8 +307,9 @@ void min_tx_byte(void * port, uint8_t byte){
 void min_tx_start(void * port, uint16_t on_wire_len){
     struct min_context * ctx = port;
     if(ctx->tx_data_buffer) return;
+    ctx->tx_data_position = 0;
     ctx->tx_data_buffer = pvPortMalloc(on_wire_len);
-    ctx->tx_data_buffer_size = on_wire_len;
+    ctx->tx_data_buffer_size = (ctx->tx_data_buffer != NULL) ? on_wire_len : 0;
 }
 
 void min_tx_finished(void * port){
@@ -337,37 +398,24 @@ void COMMS_eventHook(Event evt){
 }
 
 void COMMS_pushAlarm(uint8_t level, char* message, int32_t value){
-    uint8_t * pl = pvPortMalloc(sizeof(MIN_ALARM_PAYLOAD_DESCRIPTOR) + strlen(message) + 1);
-    memset(pl, 0, sizeof(MIN_ALARM_PAYLOAD_DESCRIPTOR) + strlen(message) + 1);
+    //the whole alarm (level, value, text and its NUL) has to fit into one MIN frame
+    size_t messageLength = strlen(message);
+    if(messageLength > MAX_PAYLOAD - sizeof(MIN_ALARM_PAYLOAD_DESCRIPTOR) - 1) messageLength = MAX_PAYLOAD - sizeof(MIN_ALARM_PAYLOAD_DESCRIPTOR) - 1;
+    size_t payloadLength = sizeof(MIN_ALARM_PAYLOAD_DESCRIPTOR) + messageLength + 1;
+    
+    uint8_t * pl = pvPortMalloc(payloadLength);
+    if(pl == NULL) return;
+    memset(pl, 0, payloadLength);
     
     MIN_ALARM_PAYLOAD_DESCRIPTOR * alarmPayload = (MIN_ALARM_PAYLOAD_DESCRIPTOR *) pl;
     char * alarmMessage = (char *) (&pl[sizeof(MIN_ALARM_PAYLOAD_DESCRIPTOR)]);
     
     alarmPayload->level = level;
     alarmPayload->value = value;
-    strcpy(alarmMessage, message);
+    memcpy(alarmMessage, message, messageLength);
     
-    min_send_frame(COMMS_UART, MIN_ID_ALARM, pl, sizeof(MIN_ALARM_PAYLOAD_DESCRIPTOR) + strlen(message) + 1);
+    min_send_frame(COMMS_UART, MIN_ID_ALARM, pl, payloadLength);
     vPortFree(pl);
-}
-
-
-//WARNING: UNSAFE, NEEDS TO BE RE-CODED!
-void COMMS_dumpPacket(uint8_t * data, uint16_t length){
-    return;
-    UART_print("\r\nPacket dump:\r\n");
-    
-    char * buff = pvPortMalloc(length * 7);
-    uint16_t currPos = 0;
-    uint16_t nls = 0;
-    for(;currPos < length; currPos++){
-        sprintf(&buff[(currPos*5)+nls], "%s0x%02x ", data[currPos], (currPos % 16 == 0) ? "\r\n" : ((currPos % 8 == 0) ? " " : ""));
-        if(currPos % 16 == 0) nls += 2; else if(currPos % 8 == 0) nls += 1;
-    }
-    min_send_frame(COMMS_UART, MIN_ID_DEBUG, buff, (currPos*5)+nls);
-    vPortFree(buff);
-    
-    UART_print("\r\n---------\r\n");
 }
 
 
@@ -383,15 +431,14 @@ uint8_t CMD_testAlarm(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     if(argCount < 2) return TERM_CMD_EXIT_ERROR;
     
     uint8_t level = atoi(args[0]);
-    uint32_t value = ALARM_NO_VALUE;
-    if(argCount == 3){
+    int32_t value = (int32_t) ALARM_NO_VALUE;
+    if(argCount >= 3){
         value = atoi(args[2]);
     }
     
-    if(argCount == 2) COMMS_pushAlarm(level, args[1], ALARM_NO_VALUE);
-    if(argCount == 3) COMMS_pushAlarm(level, args[1], atoi(args[2]));
+    COMMS_pushAlarm(level, args[1], value);
     
-    ttprintf("Sent alarm: priority %d, text \"%s\", value %d%s (lenghth = %d)\r\n", level, args[1], value, (value == ALARM_NO_VALUE) ? " (no value)" : "", sizeof(MIN_ALARM_PAYLOAD_DESCRIPTOR) + strlen(args[1]) + 1);
+    ttprintf("Sent alarm: priority %d, text \"%s\", value %d%s (length = %d)\r\n", level, args[1], value, (value == (int32_t) ALARM_NO_VALUE) ? " (no value)" : "", sizeof(MIN_ALARM_PAYLOAD_DESCRIPTOR) + strlen(args[1]) + 1);
     
     return TERM_CMD_EXIT_SUCCESS;
 }
@@ -407,7 +454,6 @@ uint8_t DHCP_enabled(){
 eDHCPCallbackAnswer_t xApplicationDHCPHook( eDHCPCallbackPhase_t eDHCPPhase, uint32_t ulIPAddress ){
     
 eDHCPCallbackAnswer_t eReturn;
-uint32_t ulStaticIPAddress, ulStaticNetMask;
 
   /* This hook is called in a couple of places during the DHCP process, as
   identified by the eDHCPPhase parameter. */
@@ -454,7 +500,7 @@ uint32_t ulStaticIPAddress, ulStaticNetMask;
 void help_ifconfig(TERMINAL_HANDLE * handle){
     ttprintf("\teth0 [ip]\r\n");
     ttprintf("\tnetmask [netmask]\r\n");
-    ttprintf("\tgw [netmask]\r\n");
+    ttprintf("\tgw [gateway]\r\n");
     ttprintf("\tdhcp\r\n");
 }
 

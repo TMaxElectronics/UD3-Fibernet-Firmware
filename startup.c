@@ -34,14 +34,21 @@ uint8_t NETMASK[4] = {DEF_NETMASK};
 uint8_t DNSIP[4] = {DEF_DNSIP};
 uint8_t GATEWAYIP[4] = {DEF_GATEWAYIP};
 
-unsigned deviceReady = 0;
-char * UD3_name;
-char * UD3_sn;
+//how long we wait for the UD3's ID before starting the network without it (default MAC address)
+#define ID_TIMEOUT_MS           10000
+//how often we ask for the ID while waiting, and afterwards in the background
+#define ID_REQUEST_INTERVAL_MS  100
+#define ID_RETRY_INTERVAL_MS    500
+
+volatile unsigned deviceReady = 0;
+char UD3_name[17] = "unknown UD3";
+char UD3_sn[12] = "0";
 static void startupTask();
 static void crcReset();
 static uint32_t crcProc(uint8_t byte);
 static void prvSetupHardware();
 uint32_t BL_result;
+static volatile unsigned networkStarted = pdFALSE;
 
 void startServices(){
     BL_result = TMR2;
@@ -76,6 +83,9 @@ unsigned startupMINHandler(uint8_t min_id, uint8_t * min_payload, uint16_t len_p
                     
                     if(deviceReady) return 0;
                     
+                    //ignore truncated responses
+                    if(len_payload < sizeof(EVENT_ID_RESPONSE)) break;
+                    
                     crcReset();
                     EVENT_ID_RESPONSE * data = (EVENT_ID_RESPONSE *) min_payload;
                     
@@ -90,17 +100,17 @@ unsigned startupMINHandler(uint8_t min_id, uint8_t * min_payload, uint16_t len_p
                     for(currByte = 0; currByte < 8; currByte ++) serialNr = crcProc(id[currByte]);
                     
 #ifndef configUSE_DEFAULT_MAC
-                    //copy the data to the mac adress array
-                    memcpy(&MAC_ADDRESS[2], &serialNr, 4);
+                    //copy the data to the mac adress array. Only possible before the network is started: if the ID
+                    //arrives late we keep the default MAC address
+                    if(!networkStarted) memcpy(&MAC_ADDRESS[2], &serialNr, 4);
 #endif
                     
-                    //copy the UD3 name
-                    UD3_name = pvPortMalloc(16);
-                    memcpy(UD3_name, &data->udname, 16);
+                    //copy the UD3 name (the UD3 terminates it, but don't rely on that)
+                    memcpy(UD3_name, data->udname, sizeof(data->udname));
+                    UD3_name[sizeof(UD3_name) - 1] = 0;
                     
                     //convert the serial number into a hex string
-                    UD3_sn = pvPortMalloc(11);
-                    sprintf(UD3_sn, "%x", serialNr);
+                    snprintf(UD3_sn, sizeof(UD3_sn), "%x", serialNr);
                     
                     deviceReady = 1;
                     
@@ -120,7 +130,11 @@ unsigned startupMINHandler(uint8_t min_id, uint8_t * min_payload, uint16_t len_p
     return 1;
 }
 
-#define u32IP(addr) *(uint32_t*)addr
+//store an address from the config file in one of the byte arrays FreeRTOS_IPInit() takes
+static void storeIP(uint8_t * dst, const char * value){
+    uint32_t ip = FreeRTOS_inet_addr(value);
+    memcpy(dst, &ip, sizeof(ip));
+}
 
 static int handler(void* user, const char* section, const char* name, const char* value){
     #define MATCH(s, n) strcmp(section, s) == 0 && strcmp(name, n) == 0
@@ -132,27 +146,18 @@ static int handler(void* user, const char* section, const char* name, const char
             DHCP_enable(pdTRUE);  
         } 
     } else if (MATCH("network", "ip")) {
-        if(DHCP_enabled()==0){
-            u32IP(IP_ADDRESS) = FreeRTOS_inet_addr(value);
-            FreeRTOS_SetIPAddress(u32IP(IP_ADDRESS));
-        }
+        //the addresses are only stored here, FreeRTOS_IPInit() applies them. With DHCP they are the fallback.
+        //(they used to be applied only if "dhcp = false" came first, and netmask/gateway/dns were set as the IP)
+        storeIP(IP_ADDRESS, value);
     } else if (MATCH("network", "netmask")) {
-        if(DHCP_enabled()==0){
-            u32IP(NETMASK) = FreeRTOS_inet_addr(value);
-            FreeRTOS_SetIPAddress(u32IP(NETMASK));
-        }
+        storeIP(NETMASK, value);
     } else if (MATCH("network", "gateway")) {
-        if(DHCP_enabled()==0){
-            u32IP(GATEWAYIP) = FreeRTOS_inet_addr(value);
-            FreeRTOS_SetIPAddress(u32IP(GATEWAYIP));
-        }
+        storeIP(GATEWAYIP, value);
     } else if (MATCH("network", "dns")) {
-        if(DHCP_enabled()==0){
-            u32IP(DNSIP) = FreeRTOS_inet_addr(value);
-            FreeRTOS_SetIPAddress(u32IP(DNSIP));
-        }
+        storeIP(DNSIP, value);
     } else if (MATCH("com", "baudrate")) {
-        UART_setBaud(atoi(value));
+        int baud = atoi(value);
+        if(baud > 0) UART_setBaud(baud);
     } 
 
 
@@ -181,14 +186,20 @@ static void startupTask(void * params){
 
     COMMS_pushAlarm(ALARM_PRIO_INFO, "FiberNet: is waiting for ID", ALARM_NO_VALUE);
     
-    //wait for the startupMINHandler to receive the response to MIN_ID_EVENT, and continously send the request 
-    while(1){
-        if(deviceReady) break;
-        vTaskDelay(pdMS_TO_TICKS(100));
-        min_send_frame(COMMS_UART, MIN_ID_EVENT, "\x01", 1);
+    //blink the error LED while we wait for the UD3
+    LED_setWaitingForID(pdTRUE);
+    
+    //wait for the startupMINHandler to receive the response to MIN_ID_EVENT, and continously send the request.
+    //If the UD3 doesn't answer (not running, or sitting in its bootloader) we start the network anyway after a
+    //while, so Fibernet can still be reached (e.g. to flash the UD3 over FTP)
+    TickType_t waitStart = xTaskGetTickCount();
+    while(!deviceReady && (xTaskGetTickCount() - waitStart) < pdMS_TO_TICKS(ID_TIMEOUT_MS)){
+        vTaskDelay(pdMS_TO_TICKS(ID_REQUEST_INTERVAL_MS));
+        min_send_frame(COMMS_UART, MIN_ID_EVENT, (uint8_t *) "\x01", 1);
     }
     
-    //the configuration is ready -> start networking
+    //the configuration is ready -> start networking. From now on the MAC address can't change any more
+    networkStarted = pdTRUE;
     FreeRTOS_IPInit(IP_ADDRESS, NETMASK, GATEWAYIP, DNSIP, MAC_ADDRESS);
     
     //create the listener tasks
@@ -199,10 +210,17 @@ static void startupTask(void * params){
     xTaskCreate(COMMS_statsHandler, "paCcount", configMINIMAL_STACK_SIZE , NULL , tskIDLE_PRIORITY + 1, NULL);
     
     //inform the UD3
-    COMMS_pushAlarm(ALARM_PRIO_INFO, "FiberNet networking started", ALARM_NO_VALUE);
+    COMMS_pushAlarm(ALARM_PRIO_INFO, deviceReady ? "FiberNet networking started" : "FiberNet networking started without UD3 ID (default MAC)", ALARM_NO_VALUE);
+    
+    //keep asking if the UD3 didn't answer yet. Until it does, frames from the UD3 aren't forwarded (startupMINHandler)
+    while(!deviceReady){
+        min_send_frame(COMMS_UART, MIN_ID_EVENT, (uint8_t *) "\x01", 1);
+        vTaskDelay(pdMS_TO_TICKS(ID_RETRY_INTERVAL_MS));
+    }
+    LED_setWaitingForID(pdFALSE);
     
     //kill ourselves, as our job is done. Nice
-    vTaskDelete(xTaskGetCurrentTaskHandle());
+    vTaskDelete(NULL);
     
     while(1);
 }
@@ -285,9 +303,6 @@ uint8_t CMD_getBLState(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args)
 
 uint8_t CMD_verify(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     uint8_t currArg = 0;
-    uint8_t scannedFiles = 0;
-    uint8_t validFiles = 0;
-    uint8_t invalidFiles = 0;
     for(;currArg<argCount; currArg++){
         if(strcmp(args[currArg], "-?") == 0){
             ttprintf("verifies a pic boot file\r\nUsage:\r\n\tverify [filename]");
@@ -297,10 +312,10 @@ uint8_t CMD_verify(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
             FIL* file = f_open(args[currArg], FA_READ);
             if(file){
                 unsigned res = BL_verifyFile(file, handle);
-                ttprintf("\"%s\" is %s", args[currArg], res ? "valid" : "invalid");
+                ttprintf("\"%s\" is %s\r\n", args[currArg], res ? "valid" : "invalid");
                 f_close(file);
             }else{
-                ttprintf("\"%s\" could not be found", args[currArg]);
+                ttprintf("\"%s\" could not be found\r\n", args[currArg]);
             }
         }
     }
@@ -310,19 +325,24 @@ uint8_t CMD_verify(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
 
 unsigned BL_verifyFile(FIL * file, TERMINAL_HANDLE * handle){
     unsigned ret = 1;
-    char * buff = pvPortMalloc(64);
+    char * buff = pvPortMalloc(THEX_LINE_BUFFER_SIZE);
     THexFileInfo * fileInfo = pvPortMalloc(sizeof(THexFileInfo));
-    uint8_t * dBuff = pvPortMalloc(32);
+    if(buff == NULL || fileInfo == NULL){
+        vPortFree(buff);
+        vPortFree(fileInfo);
+        return 0;
+    }
+    memset(fileInfo, 0, sizeof(THexFileInfo));
     
     uint32_t fileLength = f_size(file);
-    uint32_t lengthRead = 0;
+    if(fileLength == 0) fileLength = 1;    //an empty file is "valid", just avoid the division by zero
     uint32_t totalRead = 0;
     uint8_t perc = 0;
     uint8_t percTenth;
     uint8_t lastPerc = 0;
     TERM_sendVT100Code(handle, _VT100_CURSOR_DISABLE, 0);
     
-    while(f_gets(buff, 64, file) != 0){
+    while(f_gets(buff, THEX_LINE_BUFFER_SIZE, file) != 0){
         THexResult_t res = THEX_parseString(fileInfo, buff, 0, 0);
         if(res == THEX_EOF) break;
         

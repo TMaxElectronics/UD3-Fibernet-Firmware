@@ -18,9 +18,10 @@ extern uint8_t NETMASK[4];
 extern uint8_t DNSIP[4];
 extern uint8_t GATEWAYIP[4];
 
-extern char * UD3_name;
-extern char * UD3_sn;
-extern unsigned deviceReady;
+//name and serial number of the UD3 (placeholders until it has answered our ID request)
+extern char UD3_name[17];
+extern char UD3_sn[12];
+extern volatile unsigned deviceReady;
 
 void startServices();
 unsigned startupMINHandler(uint8_t min_id, uint8_t * min_payload, uint16_t len_payload, void * port);

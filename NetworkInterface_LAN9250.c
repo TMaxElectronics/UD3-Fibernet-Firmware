@@ -22,10 +22,11 @@ BaseType_t xNetworkInterfaceInitialise( void ){
 }
 
 BaseType_t xNetworkInterfaceOutput( NetworkBufferDescriptor_t * const pxNetworkBuffer, BaseType_t xReleaseAfterSend ){
-    ETH_writePacket(pxNetworkBuffer->pucEthernetBuffer, pxNetworkBuffer->xDataLength);
+    BaseType_t result = ETH_writePacket(pxNetworkBuffer->pucEthernetBuffer, pxNetworkBuffer->xDataLength);
     if(xReleaseAfterSend != pdFALSE){
         vReleaseNetworkBufferAndDescriptor(pxNetworkBuffer);
     }
+    return result;
 }
 /* coverity[misra_c_2012_rule_8_6_violation] */
 /* "vNetworkInterfaceAllocateRAMToBuffers" is declared but never defined.
@@ -46,10 +47,6 @@ void vLoggingPrintf( const char *pcFormatString, ... ){
 }
 
 void vApplicationIPNetworkEventHook( eIPCallbackEvent_t eNetworkEvent ){
-uint32_t ulIPAddress, ulNetMask, ulGatewayAddress, ulDNSServerAddress;
-static BaseType_t xTasksAlreadyCreated = pdFALSE;
-int8_t cBuffer[ 16 ];
-
     /* Check this was a network up event, as opposed to a network down event. */
     if( eNetworkEvent == eNetworkUp )
     {

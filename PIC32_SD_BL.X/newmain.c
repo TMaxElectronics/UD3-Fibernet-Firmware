@@ -130,7 +130,7 @@ void main(void) {
     if(!BL_eraseFlash()){
         //if the code gets here we have fucked up...
         LATASET = _LATA_LATA2_MASK;
-        LATBSET = _LATB_LATB2_MASK | _LATB_LATB2_MASK;
+        LATBSET = _LATB_LATB2_MASK | _LATB_LATB3_MASK;
         while(1){
             LATBINV = _LATB_LATB3_MASK;
             SYS_waitCP0(500);
@@ -144,7 +144,7 @@ void main(void) {
     if(!BL_writeFlash(&file)){
         //if the code gets here we have fucked up...
         LATASET = _LATA_LATA2_MASK;
-        LATBSET = _LATB_LATB2_MASK | _LATB_LATB2_MASK;
+        LATBSET = _LATB_LATB2_MASK | _LATB_LATB3_MASK;
         while(1){
             LATBINV = _LATB_LATB3_MASK;
             SYS_waitCP0(500);
@@ -152,7 +152,7 @@ void main(void) {
     }
     
     LATACLR = _LATA_LATA2_MASK;
-    LATBSET = _LATB_LATB2_MASK | _LATB_LATB2_MASK;
+    LATBSET = _LATB_LATB2_MASK | _LATB_LATB3_MASK;
     
     SYS_waitCP0(1000);
 
@@ -162,12 +162,12 @@ void main(void) {
 //scan through the file and make sure it has no errors in it
 unsigned BL_verifyFile(FIL * file){
     unsigned ret = 1;
-    char buff[64];
-    THexFileInfo fileInfo;
+    char buff[THEX_LINE_BUFFER_SIZE];
+    THexFileInfo fileInfo = {0};
     LATASET = _LATA_LATA2_MASK;
     LATBSET = _LATB_LATB2_MASK | _LATB_LATB3_MASK;
     
-    while(f_gets(buff, 2048, file) != 0){
+    while(f_gets(buff, sizeof(buff), file) != 0){
         THexResult_t res = THEX_parseString(&fileInfo, buff, 0, 0);
         if(res == THEX_EOF) break;
         
@@ -201,19 +201,19 @@ unsigned BL_eraseFlash(){
 
 //write the data from the file to PFM
 unsigned BL_writeFlash(FIL * file){
-    char buff[64];
-    uint8_t dBuff[32];
+    char buff[THEX_LINE_BUFFER_SIZE];
+    uint8_t dBuff[THEX_MAX_DATA];
     uint32_t lengthRead = 0;
     
     //stores all info about the current file
-    THexFileInfo fileInfo;
+    THexFileInfo fileInfo = {0};
     
     //clear LEDs
     LATASET = _LATA_LATA2_MASK;
     LATBSET = _LATB_LATB2_MASK | _LATB_LATB3_MASK;
     
     //read one line at a time, and write its contents into the flash
-    while(f_gets(buff, 2048, file) != 0){
+    while(f_gets(buff, sizeof(buff), file) != 0){
         uint32_t res = THEX_parseString(&fileInfo, buff, &lengthRead, dBuff);
         if(res == THEX_EOF) break;
         
@@ -240,9 +240,10 @@ unsigned BL_writeFlash(FIL * file){
 
 //Wait function based on the core timer (running at Fcpu / 2)
 void SYS_waitCP0(uint16_t length){
-    uint32_t currCount = _CP0_GET_COUNT();
-    uint32_t targetTime = currCount + length * (48000000 / 2000);
-    while(_CP0_GET_COUNT() < targetTime);
+    uint32_t startCount = _CP0_GET_COUNT();
+    uint32_t ticks = length * (48000000 / 2000);
+    //compare the elapsed time, so the core timer overflowing during the wait doesn't matter
+    while((_CP0_GET_COUNT() - startCount) < ticks);
 }
 
 void BL_startApplication(uint32_t code){

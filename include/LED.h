@@ -23,5 +23,6 @@ void LED_minPacketReceivedHook();
 void LED_errorFlashHook();
 void LED_ethDHCPStateChangeHook(unsigned newState);
 void LED_showCode(uint8_t * code);
+void LED_setWaitingForID(unsigned waiting);
 
 #endif

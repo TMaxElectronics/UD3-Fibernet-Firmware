@@ -119,7 +119,9 @@ static void on_wire_bytes(struct min_context *self, uint8_t id_control, uint8_t 
     self->tx_header_byte_countdown = 2U;
     crc32_init_context(&self->tx_checksum);
 
-    min_tx_start(self->port, ON_WIRE_SIZE(payload_len)+25); //+25 make room for stuff-bytes
+    // Room for the frame plus the worst case of stuff bytes: one for every two of the (up to payload_len + 10)
+    // stuffed bytes (id, seq, length, payload, CRC)
+    min_tx_start(self->port, ON_WIRE_SIZE(payload_len) + (payload_len + 10U) / 2U);
 
     // Header is 3 bytes; because unstuffed will reset receiver immediately
     min_tx_byte(self->port, HEADER_BYTE);
@@ -350,9 +352,9 @@ static void valid_frame_received(struct min_context *self)
 {
     uint8_t id_control = self->rx_frame_id_control;
     uint8_t *payload = self->rx_frame_payload_buf;
-    uint16_t payload_len = self->rx_data_position;
     
 #ifdef TRANSPORT_PROTOCOL
+    uint16_t payload_len = self->rx_data_position;
     uint8_t seq = self->rx_frame_seq;
     uint8_t num_acked;
     uint8_t num_nacked;
@@ -446,19 +448,34 @@ static void valid_frame_received(struct min_context *self)
     }
 #else // TRANSPORT_PROTOCOL
     
-    //if the data position os at 4 then we received a non transport frame and stopped incrementing the rx_data_position field
+    //if the data position is at 4 then we received a non transport frame and stopped incrementing the rx_data_position field
     if(self->rx_data_position != 4){
         //if this data needs to be forwarded we call the handler with an ack frame (which would never occur with an actual one), and give it the pointer to the buffer
-        min_application_handler(0xff, self->rx_forward_buffer, self->rx_data_position, self->port);
-        self->rx_forward_buffer = pvPortMalloc(MAX_PAYLOAD + 30);
+        //the handler takes ownership of the buffer, so we need a new one for the next frame
+        uint8_t * frame = self->rx_forward_buffer;
+        self->rx_forward_buffer = pvPortMalloc(MIN_FORWARD_BUFFER_SIZE);
+        min_application_handler(0xff, frame, self->rx_data_position, self->port);
     }else{
         min_application_handler(id_control & (uint8_t)0x3fU, payload, self->rx_control, self->port);
     }
 #endif // TRANSPORT_PROTOCOL
 }
 
+//store a byte of a frame that might have to be forwarded (everything from the header on, stuff bytes included)
+static void forward_byte(struct min_context *self, uint8_t byte){
+    //nothing to store between frames, or once we know that the frame is not a transport frame
+    if(self->rx_frame_state == SEARCHING_FOR_SOF || !(self->rx_frame_id_control & 0x80U)) return;
+
+    if(self->rx_forward_buffer == NULL || self->rx_data_position >= MIN_FORWARD_BUFFER_SIZE){
+        //the frame doesn't fit (it can't be a valid one) or we have no buffer: drop it
+        self->rx_frame_state = SEARCHING_FOR_SOF;
+        return;
+    }
+    self->rx_forward_buffer[self->rx_data_position++] = byte;
+}
+
 static void rx_byte(struct min_context *self, uint8_t byte){
-    
+
     // Regardless of state, three header bytes means "start of frame" and
     // should reset the frame buffer and be ready to receive frame data
     //
@@ -468,20 +485,27 @@ static void rx_byte(struct min_context *self, uint8_t byte){
     if(self->rx_header_bytes_seen == 2) {
         self->rx_header_bytes_seen = 0;
         if(byte == HEADER_BYTE) {
+            //retry the allocation if it failed after the last forwarded frame
+            if(self->rx_forward_buffer == NULL) self->rx_forward_buffer = pvPortMalloc(MIN_FORWARD_BUFFER_SIZE);
+            if(self->rx_forward_buffer == NULL){
+                self->rx_frame_state = SEARCHING_FOR_SOF;
+                return;
+            }
+
             self->rx_frame_state = RECEIVING_ID_CONTROL;
-            
+
             //reset the forward buffer position and values
             self->rx_data_position = 3;
             self->rx_forward_buffer[0] = 0xaa;
             self->rx_forward_buffer[1] = 0xaa;
             self->rx_forward_buffer[2] = 0xaa;
-            
+
             //force the transport bit to one so all the data gets copied until we know if we even need to
-            self->rx_frame_id_control = 0x80;   
+            self->rx_frame_id_control = 0x80;
             return;
         }
         if(byte == STUFF_BYTE) {
-            if(self->rx_frame_id_control & 0x80) self->rx_forward_buffer[self->rx_data_position++] = byte;
+            forward_byte(self, byte);
             /* Discard this byte; carry on receiving on the next character */
             return;
         }
@@ -500,8 +524,8 @@ static void rx_byte(struct min_context *self, uint8_t byte){
     }
     
     //if the frame is a transport frame we need to forward all of its data, so we write it into the rx_forward_buffer
-    if(self->rx_frame_id_control & 0x80) self->rx_forward_buffer[self->rx_data_position++] = byte;
-    
+    forward_byte(self, byte);
+
     switch(self->rx_frame_state) {
         case SEARCHING_FOR_SOF:
             break;
@@ -672,8 +696,13 @@ void min_init_context(struct min_context *self, void * port)
     self->rx_frame_state = SEARCHING_FOR_SOF;
     self->port = port;
     
-    //initialize the rx_forward_buffer
-    self->rx_forward_buffer = pvPortMalloc(MAX_PAYLOAD + 30);
+    //initialize the rx_forward_buffer and the tx state
+    self->rx_forward_buffer = pvPortMalloc(MIN_FORWARD_BUFFER_SIZE);
+    self->rx_frame_id_control = 0;
+    self->rx_data_position = 0;
+    self->tx_data_buffer = NULL;
+    self->tx_data_position = 0;
+    self->tx_data_buffer_size = 0;
 
 #ifdef TRANSPORT_PROTOCOL
     // Counters for diagnosis purposes
@@ -690,7 +719,9 @@ void min_init_context(struct min_context *self, void * port)
 // Sends an application MIN frame on the wire (do not put into the transport queue)
 void min_send_frame(struct min_context *self, uint8_t min_id, uint8_t *payload, uint8_t payload_len)
 {
+    min_tx_lock(self->port);
     if((ON_WIRE_SIZE(payload_len) <= min_tx_space(self->port))) {
         on_wire_bytes(self, min_id & (uint8_t) 0x3fU, 0, payload, 0, 0xffffU, payload_len);
     }
+    min_tx_unlock(self->port);
 }

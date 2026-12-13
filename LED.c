@@ -15,13 +15,16 @@
 #include "FreeRTOS/TCPIP/include/FreeRTOS_Sockets.h"
 #include "include/System.h"
 
+//in LED task cycles (5 ms)
 #define LED_BLINK_TIME 10
+#define LED_WAITING_BLINK_TIME 20
 
 int32_t minLEDTime = 0;
 int32_t ethLEDTime = 0;
 int32_t errLEDTime = 0;
-unsigned ethError = 1;
-unsigned ethReady = 0;
+volatile unsigned ethError = 1;
+volatile unsigned ethReady = 0;
+volatile unsigned waitingForID = 0;
 
 const uint8_t LED_generalExceptionCode[] = {1,1,0,0xfe,0,0xff};
 const uint8_t LED_stackOverflowCode[] = {0,0,0,0xfe,1,1,1,0xff};
@@ -42,8 +45,21 @@ void LED_init(){
     xTaskCreate(LED_task, "LED Task", configMINIMAL_STACK_SIZE, NULL, 1, NULL);
 }
 
+//green LED: on once we have an IP address, blinks on received ethernet packets
+static void LED_updateEthLED(){
+    if(--ethLEDTime < 0){
+        ethLEDTime = 0;
+        if(ethReady){
+            LATBCLR = _LATB_LATB2_MASK;
+        }else{
+            LATBSET = _LATB_LATB2_MASK;
+        }
+    }
+}
+
 //Handle led IO
 void LED_task(void * params){
+    uint32_t waitingBlinkCount = 0;
     while(1){
 
         if(--minLEDTime < 0){
@@ -51,19 +67,23 @@ void LED_task(void * params){
             LATASET = _LATA_LATA2_MASK;
         }
         
-        if(ethError){
+        if(waitingForID){
+            //still waiting for the UD3's ID: blink the error LED (takes priority over the other error states)
+            if(++waitingBlinkCount >= LED_WAITING_BLINK_TIME){
+                waitingBlinkCount = 0;
+                LATBINV = _LATB_LATB3_MASK;
+            }
+            if(ethError){
+                LATBSET = _LATB_LATB2_MASK;
+            }else{
+                LED_updateEthLED();
+            }
+        }else if(ethError){
             LATBSET = _LATB_LATB2_MASK;
             
             LATBCLR = _LATB_LATB3_MASK;
         }else{
-            if(--ethLEDTime < 0){
-                ethLEDTime = 0;
-                if(ethReady){
-                    LATBCLR = _LATB_LATB2_MASK;
-                }else{
-                    LATBSET = _LATB_LATB2_MASK;
-                }
-            }
+            LED_updateEthLED();
 
             if(--errLEDTime < 0){
                 errLEDTime = 0;
@@ -83,6 +103,12 @@ void LED_ethLinkStateChangeHook(unsigned newState){
 
 void LED_ethDHCPStateChangeHook(unsigned newState){
     ethReady = newState;
+}
+
+void LED_setWaitingForID(unsigned waiting){
+    waitingForID = waiting;
+    //turn the error LED off, the LED task takes over from here
+    if(!waiting) LATBSET = _LATB_LATB3_MASK;
 }
 
 void LED_ethPacketReceivedHook(){

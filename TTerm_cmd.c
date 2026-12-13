@@ -45,6 +45,7 @@
 #include "include/FiberComms.h"
 #include "include/ini.h"
 #include "min.h"
+#include "min_id.h"
 
 uint8_t CMD_testCommandHandler(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     uint8_t currArg = 0;
@@ -124,6 +125,9 @@ uint8_t TERM_testCommandAutoCompleter(TERMINAL_HANDLE * handle, void * params){
     return handle->autocompleteBufferLength;
 }
 
+//declared nowhere in the xc32 headers, but provided by the xc32 libraries
+extern void __attribute__((noreturn)) __pic32_software_reset(void);
+
 uint8_t CMD_reset(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     __pic32_software_reset();
     return TERM_CMD_EXIT_SUCCESS;
@@ -131,22 +135,55 @@ uint8_t CMD_reset(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
 
 
 #define BUFFER_SIZE 600
-uint8_t CMD_boot(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
-    if(argCount==0){
-        ttprintf("No file specified\r\n");
-        return TERM_CMD_EXIT_SUCCESS;
+#define BOOT_LOG_PATH "/UD3_flash.log"
+
+//MIN frames that make the UD3 enter its bootloader: open socket 0 with the info "loader"...
+static const uint8_t BOOT_socketFrame[] = "\x00\x01" "loader";                 //sent with its NUL (9 bytes)
+//...and type Ctrl-C and the "bootloader" command into its terminal
+static const uint8_t BOOT_terminalFrame[] = "\x03\r\nbootloader\r\n";            //sent without its NUL (15 bytes)
+
+static const char * BOOT_resultString(uint16_t err){
+    switch(err){
+        case CYRET_ERR_DEVICE:
+            return "The detected device does not match the desired device";
+        case CYRET_ERR_VERSION:
+            return "The detected bootloader version is not compatible";
+        case CYRET_ERR_BTLDR:
+            return "The bootloader experienced an error";
+        case CYRET_ERR_ROW:
+            return "The flash row is not valid";
+        case CYRET_SUCCESS:
+            return "Finished with no errors";
+        default:
+            return NULL;
     }
-    FRESULT res;
-    FIL* fp = f_open(args[0],FA_READ);
-    if(!fp){
-        ttprintf("Error file open: %u\r\n", res);
-        return TERM_CMD_EXIT_SUCCESS;
-    }
-    FIL* log = f_open("/UD3_flash.log",FA_WRITE | FA_CREATE_ALWAYS);
+}
+
+/*
+ * Writes a .cyacd image to the UD3: puts the UD3 into its bootloader and runs the Cypress bootloader host with the file.
+ * The progress and result are written to /UD3_flash.log. Returns BOOT_RESULT_DONE once the flash has run (whatever its
+ * result, see the log; *flashResult gets the CYRET code if it isn't NULL), or why it couldn't be started.
+ */
+BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult){
+    FIL* fp = f_open(path, FA_READ);
+    if(!fp) return BOOT_RESULT_NO_FILE;
+    
+    FIL* log = f_open(BOOT_LOG_PATH, FA_WRITE | FA_CREATE_ALWAYS);
     if(!log){
-        ttprintf("Error creating log\r\n");
-        return TERM_CMD_EXIT_SUCCESS;
+        f_close(fp);
+        return BOOT_RESULT_NO_LOG;
     }
+    
+    char* buffer = pvPortMalloc(BUFFER_SIZE);
+    unsigned char* rowData = pvPortMalloc(BUFFER_SIZE/2);
+    if(buffer == NULL || rowData == NULL){
+        vPortFree(buffer);
+        vPortFree(rowData);
+        f_close(fp);
+        f_close(log);
+        return BOOT_RESULT_NO_MEMORY;
+    }
+    
     uint32_t lineLen;
     uint16_t err;
     unsigned char arrayId; 
@@ -158,20 +195,24 @@ uint8_t CMD_boot(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
 	unsigned char siliconRev;
 	unsigned char packetChkSumType;
     unsigned long blVer=0;
-      
-    min_send_frame(COMMS_UART, 13,"\x00\x01" "loader",sizeof("\x00\x01" "loader"));
-    min_send_frame(COMMS_UART, 0,"\x03\r\nbootloader\r\n",sizeof("\r\nbootloader\r\n"));
+    
+    //tell the UD3 to restart into its bootloader. These are plain frames, which the UD3 accepts without a MIN handshake
+    min_send_frame(COMMS_UART, MIN_ID_SOCKET, (uint8_t *) BOOT_socketFrame, sizeof(BOOT_socketFrame));
+    min_send_frame(COMMS_UART, MIN_ID_TERM, (uint8_t *) BOOT_terminalFrame, sizeof(BOOT_terminalFrame) - 1);
     
     vTaskDelay(pdMS_TO_TICKS(3000));
     
+    //from now on the UART carries the raw bootloader protocol
     UART_bootloader = pdTRUE;
     UART_flush();
-    uint8_t* buffer = pvPortMalloc(BUFFER_SIZE);
-    unsigned char* rowData = pvPortMalloc(BUFFER_SIZE/2);
-    f_gets(buffer,BUFFER_SIZE,fp);
-    lineLen = strlen(buffer);
-    err = CyBtldr_ParseHeader(lineLen ,(unsigned char *)buffer , &siliconID , &siliconRev ,&packetChkSumType);
-    CyBtldr_SetCheckSumType((CyBtldr_ChecksumType)packetChkSumType);
+    
+    if(f_gets(buffer, BUFFER_SIZE, fp) != 0){
+        lineLen = strlen(buffer);
+        err = CyBtldr_ParseHeader(lineLen ,(unsigned char *)buffer , &siliconID , &siliconRev ,&packetChkSumType);
+    }else{
+        err = CYRET_ERR_EOF;
+    }
+    
     CyBtldr_CommunicationsData comm1;
     comm1.OpenConnection = &OpenConnection;
 	comm1.CloseConnection = &CloseConnection;
@@ -180,18 +221,18 @@ uint8_t CMD_boot(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
 	comm1.MaxTransferSize =255;
     
     if(err==CYRET_SUCCESS){
+        CyBtldr_SetCheckSumType((CyBtldr_ChecksumType)packetChkSumType);
         f_printf(log, "Opened CYACD, found silicon ID: %u, silicon rev: %u\r\n", siliconID, siliconRev);
         err = CyBtldr_StartBootloadOperation(&comm1 ,siliconID, siliconRev ,&blVer);
         f_printf(log, "Opened connection res: %u blVer: %u\r\n", err, blVer);
-		while((err == CYRET_SUCCESS)&& ( f_gets(buffer,600,fp) !=  0 ))
+		while((err == CYRET_SUCCESS)&& ( f_gets(buffer, BUFFER_SIZE, fp) !=  0 ))
 		{
-            /* Get the string length for the line*/
+            /* Get the string length for the line and strip the CRLF*/
 			lineLen =  strlen(buffer);
-            if(buffer[lineLen-2]==0x0d && buffer[lineLen-1]==0x0a){
+            if(lineLen >= 2 && buffer[lineLen-2]==0x0d && buffer[lineLen-1]==0x0a){
                 buffer[lineLen-2]=0x00;
                 lineLen-=2;
             }
-            
 			
 			/*Parse row data*/
 			err = CyBtldr_ParseRowData((unsigned int)lineLen,(unsigned char *)buffer, &arrayId, &rowNum, rowData, &rowSize, &checksum);
@@ -213,26 +254,12 @@ uint8_t CMD_boot(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
 		/* End Bootloader Operation */
 		CyBtldr_EndBootloadOperation();
 	}
-    switch(err){
-        case CYRET_ERR_DEVICE:
-            f_printf(log, "The detected device does not match the desired device\r\n");
-            break;
-        case CYRET_ERR_VERSION:
-            f_printf(log, "The detected bootloader version is not compatible\r\n");
-            break;
-        case CYRET_ERR_BTLDR:
-            f_printf(log, "The bootloader experienced an error\r\n");
-            break;
-        case CYRET_ERR_ROW:
-            f_printf(log, "The flash row is not valid\r\n");
-            break;
-        case CYRET_SUCCESS:
-            f_printf(log, "Finished with no errors\r\n");
-            break;
-        default:
-            f_printf(log, "Unknown error: %u\r\n", err);
-            break;
-            
+    
+    const char * resultString = BOOT_resultString(err);
+    if(resultString != NULL){
+        f_printf(log, "%s\r\n", resultString);
+    }else{
+        f_printf(log, "Unknown error: %u\r\n", err);
     }
    
     vPortFree(buffer);
@@ -242,12 +269,43 @@ uint8_t CMD_boot(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     UART_flush();
     UART_bootloader = pdFALSE;
     
+    if(flashResult != NULL) *flashResult = err;
+    return BOOT_RESULT_DONE;
+}
+
+uint8_t CMD_boot(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
+    if(argCount==0 || strcmp(args[0], "-?") == 0){
+        ttprintf("writes a .cyacd image to the UD3\r\nUsage:\r\n\tboot [file]\r\nThe result is written to %s\r\n", BOOT_LOG_PATH);
+        return TERM_CMD_EXIT_SUCCESS;
+    }
+    
+    uint16_t flashResult = 0;
+    switch(BOOT_flashUD3(args[0], &flashResult)){
+        case BOOT_RESULT_DONE:{
+            const char * resultString = BOOT_resultString(flashResult);
+            if(resultString != NULL){
+                ttprintf("%s\r\n", resultString);
+            }else{
+                ttprintf("Unknown error: %u\r\n", flashResult);
+            }
+            break;
+        }
+        case BOOT_RESULT_NO_FILE:
+            ttprintf("Can't open \"%s\"\r\n", args[0]);
+            break;
+        case BOOT_RESULT_NO_LOG:
+            ttprintf("Can't create %s\r\n", BOOT_LOG_PATH);
+            break;
+        default:
+            ttprintf("Out of memory\r\n");
+            break;
+    }
+    
     return TERM_CMD_EXIT_SUCCESS;
 }
 
 uint8_t CMD_help(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     uint8_t currArg = 0;
-    uint8_t returnCode = TERM_CMD_EXIT_SUCCESS;
     for(;currArg<argCount; currArg++){
         if(strcmp(args[currArg], "-?") == 0){
             ttprintf("come on do you really need help with help?\r\n");
@@ -266,7 +324,6 @@ uint8_t CMD_help(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
 
 uint8_t CMD_cls(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     uint8_t currArg = 0;
-    uint8_t returnCode = TERM_CMD_EXIT_SUCCESS;
     for(;currArg<argCount; currArg++){
         if(strcmp(args[currArg], "-?") == 0){
             ttprintf("clears the screen\r\n");

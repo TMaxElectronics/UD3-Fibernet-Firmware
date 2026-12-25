@@ -13,12 +13,17 @@
 #include "FiberTerm.h"
 #include "UdpLink.h"
 #include "NetConfig.h"
+#include "UD3.h"
 #include "min.h"
 #include "min_id.h"
 #include "startup.h"
 #include "SerialLink.h"
 #include "FreeRTOS_DHCP.h"
 
+//the UD3's identity is read-only for the firmware's other files; the tests set it
+extern volatile unsigned deviceReady;
+#define UD3_name ((char *) UD3_getName())
+#define UD3_sn ((char *) UD3_getSerial())
 //the statistics are read-only for the firmware's other files; the tests also set them
 #define ConnectionStats (*(ConnStats *) UDP_getStats())
 extern TERMINAL_HANDLE * TERM_handle;

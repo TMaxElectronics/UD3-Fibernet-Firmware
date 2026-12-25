@@ -27,15 +27,11 @@
 #include "THex.h"
 #include "SerialLink.h"
 #include "NetConfig.h"
+#include "UD3.h"
 #include "LED.h"
 #include "Board.h"
 
-volatile unsigned deviceReady = 0;
-char UD3_name[17] = "unknown UD3";
-char UD3_sn[12] = "0";
 static void startupTask();
-static void crcReset();
-static uint32_t crcProc(uint8_t byte);
 uint32_t BL_result;
 
 void startServices(){
@@ -60,64 +56,6 @@ void startServices(){
 
 
 
-//as long as the network is not ready, we won't process any data for the transport protocol, so we call this handler instead
-unsigned startupMINHandler(uint8_t min_id, uint8_t * min_payload, uint16_t len_payload, void * port){
-    switch(min_id){
-        case MIN_ID_FORWARD:
-            vPortFree(min_payload);
-            break;
-            
-        case MIN_ID_EVENT:
-            if(len_payload == 0) break;
-            switch(min_payload[0]){
-                case EVENT_GET_INFO:
-                    
-                    if(deviceReady) return 0;
-                    
-                    //ignore truncated responses
-                    if(len_payload < sizeof(EVENT_ID_RESPONSE)) break;
-                    
-                    crcReset();
-                    EVENT_ID_RESPONSE * data = (EVENT_ID_RESPONSE *) min_payload;
-                    
-                    if(data->struct_version > 1) break;
-                    
-                    //we have received the info struct so we set all of our parameters
-                    
-                    //out serial number is the crc32 of the ID bytes, so lets calculate that
-                    uint32_t serialNr = 0;
-                    uint8_t * id = (uint8_t *) &data->unique_id;
-                    uint8_t currByte = 0;
-                    for(currByte = 0; currByte < 8; currByte ++) serialNr = crcProc(id[currByte]);
-                    
-                    //our MAC address is made from it (if the network isn't running yet)
-                    NETCFG_setMacFromSerial(serialNr);
-                    
-                    //copy the UD3 name (the UD3 terminates it, but don't rely on that)
-                    memcpy(UD3_name, data->udname, sizeof(data->udname));
-                    UD3_name[sizeof(UD3_name) - 1] = 0;
-                    
-                    //convert the serial number into a hex string
-                    snprintf(UD3_sn, sizeof(UD3_sn), "%x", serialNr);
-                    
-                    deviceReady = 1;
-                    
-                    break;
-                    
-                default:
-                    break;
-            }
-            
-            break;
-          
-        //if this is neither a frame to forward nor an event request, we just pass it onto the handler
-        default:
-            return 0;
-    }
-    
-    return 1;
-}
-
 //wait for the UD3 to boot so we can get the id and calculate our mac address
 static void startupTask(void * params){
     
@@ -141,11 +79,11 @@ static void startupTask(void * params){
     //blink the error LED while we wait for the UD3
     LED_setWaitingForID(pdTRUE);
     
-    //wait for the startupMINHandler to receive the response to MIN_ID_EVENT, and continously send the request.
+    //wait for UD3_handleStartupFrame to receive the response to MIN_ID_EVENT, and continously send the request.
     //If the UD3 doesn't answer (not running, or sitting in its bootloader) we start the network anyway after a
     //while, so Fibernet can still be reached (e.g. to flash the UD3 over FTP)
     TickType_t waitStart = xTaskGetTickCount();
-    while(!deviceReady && (xTaskGetTickCount() - waitStart) < pdMS_TO_TICKS(ID_TIMEOUT_MS)){
+    while(!UD3_isReady() && (xTaskGetTickCount() - waitStart) < pdMS_TO_TICKS(ID_TIMEOUT_MS)){
         vTaskDelay(pdMS_TO_TICKS(ID_REQUEST_INTERVAL_MS));
         min_send_frame(COMMS_UART, MIN_ID_EVENT, (uint8_t *) "\x01", 1);
     }
@@ -159,10 +97,10 @@ static void startupTask(void * params){
     UDP_startTasks();
     
     //inform the UD3
-    COMMS_pushAlarm(ALARM_PRIO_INFO, deviceReady ? "FiberNet networking started" : "FiberNet networking started without UD3 ID (default MAC)", ALARM_NO_VALUE);
+    COMMS_pushAlarm(ALARM_PRIO_INFO, UD3_isReady() ? "FiberNet networking started" : "FiberNet networking started without UD3 ID (default MAC)", ALARM_NO_VALUE);
     
-    //keep asking if the UD3 didn't answer yet. Until it does, frames from the UD3 aren't forwarded (startupMINHandler)
-    while(!deviceReady){
+    //keep asking if the UD3 didn't answer yet. Until it does, frames from the UD3 aren't forwarded (UD3_handleStartupFrame)
+    while(!UD3_isReady()){
         min_send_frame(COMMS_UART, MIN_ID_EVENT, (uint8_t *) "\x01", 1);
         vTaskDelay(pdMS_TO_TICKS(ID_RETRY_INTERVAL_MS));
     }
@@ -172,22 +110,6 @@ static void startupTask(void * params){
     vTaskDelete(NULL);
 }
 
-static uint32_t currCrc = 0xffffffff;
-
-static void crcReset(){
-    currCrc = 0xffffffff;
-}
-
-//thank you MIN, very cool
-static uint32_t crcProc(uint8_t byte){
-    currCrc ^= byte;
-    uint32_t j = 0;
-    for(j = 0; j < 8; j++) {
-        uint32_t mask = (uint32_t) -(currCrc & 1U);
-        currCrc = (currCrc >> 1) ^ (0xedb88320U & mask);
-    }
-    return currCrc;
-}
 
 uint8_t CMD_getBLState(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     uint8_t currArg = 0;

@@ -18,7 +18,7 @@
 #include "SerialLink.h"
 #include "min_id.h"
 #include "TTerm.h"
-#include "startup.h"
+#include "UD3.h"
 #include "Boot.h"
 #include "TTerm_cwd.h"
 #include "FiberTerm.h"
@@ -68,7 +68,7 @@ static void send_and_free(uint8_t * min_payload, uint16_t len_payload){
 
 //handle incoming MIN frames (except for transport frames from UDP as those are forwarded immediately)
 void min_application_handler(uint8_t min_id, uint8_t * min_payload, uint16_t len_payload, void * port){
-    if(!deviceReady) if(startupMINHandler(min_id, min_payload, len_payload, port)) return;
+    if(!UD3_isReady()) if(UD3_handleStartupFrame(min_id, min_payload, len_payload, port)) return;
     
     if(min_id == MIN_ID_FORWARD){ //frame needs to be forwarded
         if(port == COMMS_UDP){

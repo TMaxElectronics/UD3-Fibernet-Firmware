@@ -18,12 +18,12 @@
 #include "TTerm.h"
 #include "startup.h"
 
-SemaphoreHandle_t ETH_commsSem;
+static SemaphoreHandle_t ETH_commsSem;
 SemaphoreHandle_t ETH_commsWaitSem;
 
 static void ETH_run( void *pvParameters );
-uint16_t packetCount = 0;
-SPIHandle_t * ETH_spi;
+static uint16_t packetCount = 0;
+static SPIHandle_t * ETH_spi;
 
 void ETH_init(){
     //initialize our SPI handle
@@ -101,7 +101,7 @@ void ETH_init(){
     COMMS_eventHook(ETH_INIT_DONE);
 }
 
-unsigned linkState = 0;
+static unsigned linkState = 0;
 
 //running task. Checks for interrupts and services any that might have occured
 static void ETH_run( void *pvParameters ){

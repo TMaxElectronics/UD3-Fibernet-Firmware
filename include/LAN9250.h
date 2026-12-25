@@ -132,7 +132,6 @@
 #define DEF_DNSIP 0,0,0,0
 #define DEF_GATEWAYIP 0,0,0,0
 
-extern SemaphoreHandle_t ETH_commsSem;
 extern SemaphoreHandle_t ETH_commsWaitSem;
 
 typedef struct{

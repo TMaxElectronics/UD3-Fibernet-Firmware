@@ -34,7 +34,7 @@
 //buffer for the replies on the control connection
 #define FTP_PRINT_BUFFER_SIZE 256
 
-TermCommandDescriptor FTP_cmdListHead = {.nextCmd = 0};
+static TermCommandDescriptor FTP_cmdListHead = {.nextCmd = 0};
 unsigned FTP_cmdsAdded = 0;
 static const TickType_t xReceiveTimeOut = pdMS_TO_TICKS(10000);
 static const TickType_t xDataTimeOut = pdMS_TO_TICKS(FTP_DATA_TIMEOUT_MS);

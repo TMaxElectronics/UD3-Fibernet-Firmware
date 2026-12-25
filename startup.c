@@ -224,7 +224,7 @@ static void startupTask(void * params){
     vTaskDelete(NULL);
 }
 
-uint32_t currCrc = 0xffffffff;
+static uint32_t currCrc = 0xffffffff;
 
 static void crcReset(){
     currCrc = 0xffffffff;

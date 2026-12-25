@@ -19,12 +19,12 @@
 #define LED_BLINK_TIME 10
 #define LED_WAITING_BLINK_TIME 20
 
-int32_t minLEDTime = 0;
-int32_t ethLEDTime = 0;
-int32_t errLEDTime = 0;
-volatile unsigned ethError = 1;
-volatile unsigned ethReady = 0;
-volatile unsigned waitingForID = 0;
+static int32_t minLEDTime = 0;
+static int32_t ethLEDTime = 0;
+static int32_t errLEDTime = 0;
+static volatile unsigned ethError = 1;
+static volatile unsigned ethReady = 0;
+static volatile unsigned waitingForID = 0;
 
 const uint8_t LED_generalExceptionCode[] = {1,1,0,0xfe,0,0xff};
 const uint8_t LED_stackOverflowCode[] = {0,0,0,0xfe,1,1,1,0xff};

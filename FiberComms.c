@@ -32,13 +32,13 @@ char FIND_queryString[] = "FINDReq=1;";
 struct min_context * COMMS_UDP;
 struct min_context * COMMS_UART;
 struct freertos_sockaddr lastClient;
-uint32_t clientLength = sizeof(lastClient);
+static uint32_t clientLength = sizeof(lastClient);
 static volatile unsigned haveClient = pdFALSE;     //set once a host has sent us anything, until then lastClient is invalid
-Socket_t dataSocket = NULL;
-TERMINAL_HANDLE * term;
+static Socket_t dataSocket = NULL;
+static TERMINAL_HANDLE * term;
 //the same, for libraries (TTerm_config.h)
 TERMINAL_HANDLE * TERM_handle = NULL;
-uint8_t dhcpEnable = pdTRUE;
+static uint8_t dhcpEnable = pdTRUE;
 ConnStats ConnectionStats;
 
 StreamBufferHandle_t streamRx;
@@ -226,7 +226,7 @@ uint16_t min_checkUDPFrame(uint8_t * data, int32_t length){
     return MIN_NON_TRANSPORT_FRAME;
 }
 
-void send_and_free(uint8_t * min_payload, uint16_t len_payload){
+static void send_and_free(uint8_t * min_payload, uint16_t len_payload){
     ConnectionStats.txPacketsTotal++;
     ConnectionStats.txBytesLast += len_payload;
     //we got a valid transport frame from the UD3, so we send it on to the PC
@@ -389,7 +389,7 @@ void min_tx_finished(void * port){
     ctx->tx_data_buffer = 0;
 }
 
-void COMMS_pushEvent(Event evt){
+static void COMMS_pushEvent(Event evt){
     min_send_frame(COMMS_UART, MIN_ID_EVENT, (uint8_t *) &evt, sizeof(Event));
 }
 
@@ -561,7 +561,7 @@ eDHCPCallbackAnswer_t eReturn;
   return eReturn;
 }
 
-void help_ifconfig(TERMINAL_HANDLE * handle){
+static void help_ifconfig(TERMINAL_HANDLE * handle){
     ttprintf("\teth0 [ip]\r\n");
     ttprintf("\tnetmask [netmask]\r\n");
     ttprintf("\tgw [gateway]\r\n");

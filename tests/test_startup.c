@@ -16,6 +16,7 @@
 #include "startup.h"
 #include "NetConfig.h"
 #include "UD3.h"
+#include "Bootfile.h"
 #include "System.h"
 
 extern uint32_t BL_result;

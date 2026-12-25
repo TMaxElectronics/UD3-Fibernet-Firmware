@@ -5,7 +5,8 @@
 #include "SPI.h"
 #include "System.h"
 #include "Board.h"
-#include "FiberComms.h"
+#include "AppConfig.h"
+#include "Bootfile.h"
 #include "FS.h"
 #include "diskio.h"
 #include "ff.h"
@@ -59,15 +60,7 @@ void FS_task(void * params){
                 f_mount(fso, "", 0);
                 f_chdir("/");
                 
-                
-                //the bootloader has flashed /boot.hex (if it was valid), mark it as done so it isn't flashed again.
-                //f_rename fails if the target exists, so remove an old one first
-                FIL * file = f_open(BL_BOOTFILE_PATH, FA_READ);
-                if(file){
-                    f_close(file);
-                    f_unlink(BL_BOOTFILE_DONE_PATH);
-                    f_rename(BL_BOOTFILE_PATH, BL_BOOTFILE_DONE_PATH);
-                }
+                BL_markBootfileDone();
             }
         }
         

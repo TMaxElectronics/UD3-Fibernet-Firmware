@@ -19,24 +19,23 @@
 #include "UdpLink.h"
 #include "min_id.h"
 #include "startup.h"
+#include "TTerm.h"
 #include "LAN9250.h"
 #include "ff.h"
 #include "FS.h"
 #include "FTP.h"
 #include "System.h"
-#include "THex.h"
 #include "SerialLink.h"
 #include "NetConfig.h"
 #include "UD3.h"
+#include "Bootfile.h"
 #include "LED.h"
 #include "Board.h"
 
 static void startupTask();
-uint32_t BL_result;
 
 void startServices(){
-    BL_result = TMR2;
-    TMR2 = 0;
+    BL_captureExitCode();
     
     BOARD_init();
     SERIAL_init(SERIAL_DEFAULT_BAUD, SERIAL_TX_PIN_REG, SERIAL_RX_PIN_CODE);
@@ -108,89 +107,4 @@ static void startupTask(void * params){
     
     //kill ourselves, as our job is done. Nice
     vTaskDelete(NULL);
-}
-
-
-uint8_t CMD_getBLState(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
-    uint8_t currArg = 0;
-    for(;currArg<argCount; currArg++){
-        if(strcmp(args[currArg], "-?") == 0){
-            ttprintf("shows the status given to us by the bootloader");
-            return TERM_CMD_EXIT_SUCCESS;
-        }
-    }
-    
-    if(BL_result <= BOOTLOADER_EXIT_UPDATE_COMPLETE){
-        ttprintf("BL_EXITCODE=%s\r\n", SYS_BOOTCODES[BL_result]);
-    }else{
-        ttprintf("BL_EXITCODE=%d (invalid)\r\n", BL_result);
-    }
-    
-    return TERM_CMD_EXIT_SUCCESS;
-}
-
-uint8_t CMD_verify(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
-    uint8_t currArg = 0;
-    for(;currArg<argCount; currArg++){
-        if(strcmp(args[currArg], "-?") == 0){
-            ttprintf("verifies a pic boot file\r\nUsage:\r\n\tverify [filename]");
-            return TERM_CMD_EXIT_SUCCESS;
-        }else{
-            
-            FIL* file = f_open(args[currArg], FA_READ);
-            if(file){
-                unsigned res = BL_verifyFile(file, handle);
-                ttprintf("\"%s\" is %s\r\n", args[currArg], res ? "valid" : "invalid");
-                f_close(file);
-            }else{
-                ttprintf("\"%s\" could not be found\r\n", args[currArg]);
-            }
-        }
-    }
-    
-    return TERM_CMD_EXIT_SUCCESS;
-}
-
-unsigned BL_verifyFile(FIL * file, TERMINAL_HANDLE * handle){
-    unsigned ret = 1;
-    char * buff = pvPortMalloc(THEX_LINE_BUFFER_SIZE);
-    THexFileInfo * fileInfo = pvPortMalloc(sizeof(THexFileInfo));
-    if(buff == NULL || fileInfo == NULL){
-        vPortFree(buff);
-        vPortFree(fileInfo);
-        return 0;
-    }
-    memset(fileInfo, 0, sizeof(THexFileInfo));
-    
-    uint32_t fileLength = f_size(file);
-    if(fileLength == 0) fileLength = 1;    //an empty file is "valid", just avoid the division by zero
-    uint32_t totalRead = 0;
-    uint8_t perc = 0;
-    uint8_t percTenth;
-    uint8_t lastPerc = 0;
-    TERM_sendVT100Code(handle, _VT100_CURSOR_DISABLE, 0);
-    
-    while(f_gets(buff, THEX_LINE_BUFFER_SIZE, file) != 0){
-        THexResult_t res = THEX_parseString(fileInfo, buff, 0, 0);
-        if(res == THEX_EOF) break;
-        
-        totalRead += strlen(buff);
-        perc = (totalRead * 100) / fileLength;
-        if(perc != lastPerc){
-            lastPerc = perc;
-            percTenth = perc / 10;
-            ttprintf("scanning <%s%.*s%s%.*s%s> (%d%%)\r", TERM_getVT100Code(_VT100_FOREGROUND_COLOR, _VT100_GREEN), percTenth, SYS_fullBar, TERM_getVT100Code(_VT100_FOREGROUND_COLOR, _VT100_RED), 10-percTenth, SYS_emptyBar, TERM_getVT100Code(_VT100_FOREGROUND_COLOR, _VT100_WHITE), perc);
-        }
-        
-        if(res != THEX_OK && res < 0x1000){ 
-            ret = 0;
-        }
-    }
-    
-    TERM_sendVT100Code(handle, _VT100_CURSOR_ENABLE, 0);
-    TERM_sendVT100Code(handle, _VT100_ERASE_LINE, 0);
-    
-    vPortFree(buff);
-    vPortFree(fileInfo);
-    return ret;
 }

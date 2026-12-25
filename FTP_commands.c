@@ -31,6 +31,13 @@ static void FTP_joinArgs(uint8_t argCount, char ** args){
     }
 }
 
+//The path argument of a command, resolved against the client's working directory (it can contain ".." and ".").
+//Allocated with pvPortMalloc, the caller frees it. NULL only if memory ran out.
+static char * FTP_resolvePath(FTP_ClientHandle_t * client, uint8_t argCount, char ** args){
+    FTP_joinArgs(argCount, args);
+    return FS_newCWD(client->cwdPath, args[0]);
+}
+
 /*
  * FTP Auth:
  * Requests the server to establish an encrypted connection
@@ -314,11 +321,8 @@ static uint8_t FTP_CWD(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args)
 
     FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
-    //reassemble the argument string, as FTP doesn't use ""
-    FTP_joinArgs(argCount, args);
-
-    //generate the new CWD path. This can include this like ../ and ./
-    char * newCWD = FS_newCWD(client->cwdPath, args[0]);
+    //the path may contain spaces and is relative to the working directory
+    char * newCWD = FTP_resolvePath(client, argCount, args);
 
     //check if the new path is valid
     DIR temp;
@@ -378,11 +382,8 @@ static uint8_t FTP_RETR(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
 
     FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
-    //reassemble argument string
-    FTP_joinArgs(argCount, args);
-
-    //create the path to the file
-    char * filePath = FS_newCWD(client->cwdPath, args[0]);
+    //the path may contain spaces and is relative to the working directory
+    char * filePath = FTP_resolvePath(client, argCount, args);
 
     //open it
     FIL* file = f_open(filePath, FA_READ);
@@ -440,9 +441,8 @@ static uint8_t FTP_FLASH(TERMINAL_HANDLE * handle, uint8_t argCount, char ** arg
 
     FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
-    //reassemble argument string and resolve it like the other file commands do
-    FTP_joinArgs(argCount, args);
-    char * filePath = FS_newCWD(client->cwdPath, args[0]);
+    //the path may contain spaces and is relative to the working directory
+    char * filePath = FTP_resolvePath(client, argCount, args);
 
     //the result of the flash itself is written to /UD3_flash.log
     BOOT_RESULT res = BOOT_flashUD3(filePath, NULL);
@@ -482,11 +482,8 @@ static uint8_t FTP_STOR(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
 
     FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
-    //reassemble argument string
-    FTP_joinArgs(argCount, args);
-
-    //create the path to the file
-    char * filePath = FS_newCWD(client->cwdPath, args[0]);
+    //the path may contain spaces and is relative to the working directory
+    char * filePath = FTP_resolvePath(client, argCount, args);
 
     //open the file for writing, replacing an old one
     FIL* file = f_open(filePath, FA_WRITE | FA_CREATE_ALWAYS);
@@ -577,10 +574,8 @@ static uint8_t FTP_RMD(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args)
         return TERM_CMD_EXIT_SUCCESS;
     }
 
-    //reassemble argument string
-    FTP_joinArgs(argCount, args);
-
-    char * dirPath = FS_newCWD(client->cwdPath, args[0]);
+    //the path may contain spaces and is relative to the working directory
+    char * dirPath = FTP_resolvePath(client, argCount, args);
 
     //check if the directory even exists
     res = f_opendir(&dir, dirPath);
@@ -631,10 +626,8 @@ static uint8_t FTP_MKD(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args)
 
     FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
-    //reassemble argument string
-    FTP_joinArgs(argCount, args);
-
-    char * dirPath = FS_newCWD(client->cwdPath, args[0]);
+    //the path may contain spaces and is relative to the working directory
+    char * dirPath = FTP_resolvePath(client, argCount, args);
 
     //check if the directory exists
     res = f_opendir(&dir, dirPath);
@@ -672,10 +665,8 @@ static uint8_t FTP_DELE(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
 
     FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
-    //reassemble argument string
-    FTP_joinArgs(argCount, args);
-
-    char * filePath = FS_newCWD(client->cwdPath, args[0]);
+    //the path may contain spaces and is relative to the working directory
+    char * filePath = FTP_resolvePath(client, argCount, args);
 
     //check if the file exists
     FIL* file = f_open(filePath, FA_READ);

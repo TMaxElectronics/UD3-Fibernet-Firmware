@@ -1,6 +1,6 @@
-#include "ff.h"
-#include "TTerm.h"
-#include "FreeRTOS.h"
+#ifndef FTP_INC
+#define FTP_INC
 
 void FTP_task(void * params);
 
+#endif

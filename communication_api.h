@@ -7,7 +7,9 @@
 * It contains function prototypes and constants for the users' convenience. 
 ********************************************************************************/
 
-#include "SerialLink.h"
+#ifndef COMMUNICATION_API_INC
+#define COMMUNICATION_API_INC
+
 #include <stdint.h>
 #include "cybtldr_utils.h"
 
@@ -16,6 +18,8 @@ int OpenConnection(void);
 int CloseConnection(void);
 int ReadData(uint8_t* rdData, int byteCnt);
 int WriteData(uint8_t* wrData, int byteCnt);
+
+#endif
 
 //[] END OF FILE
 

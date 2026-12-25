@@ -11,7 +11,7 @@
 #include "LAN9250.h"
 #include "SerialLink.h"
 #include "LED.h"
-#include "include/FiberComms.h"
+#include "FiberComms.h"
 
 /* INTERNAL API FUNCTIONS. */
 BaseType_t xNetworkInterfaceInitialise( void ){

@@ -9,6 +9,7 @@
 #include <xc.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "FreeRTOS.h"
 #include "task.h"
@@ -22,7 +23,7 @@
 #include "FS.h"
 #include "FTP.h"
 #include "System.h"
-#include "THex/include/THex.h"
+#include "THex.h"
 #include "SerialLink.h"
 #include "ini.h"
 #include "LED.h"

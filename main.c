@@ -31,7 +31,7 @@
 #include "ConfigPerformance.h"
 #include "LAN9250.h"
 #include "LED.h"
-#include "include/FiberComms.h"
+#include "FiberComms.h"
 #include "startup.h"
 
 // USERID = No Setting

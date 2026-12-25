@@ -23,8 +23,8 @@
 
 #include "top.h"
 #include "string.h"
-#include "../include/System.h"
-#include "../include/FiberComms.h"
+#include "System.h"
+#include "FiberComms.h"
 
 #define APP_NAME "top"
 #define APP_DESCRIPTION "shows performance stats"

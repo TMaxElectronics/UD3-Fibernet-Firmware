@@ -1,5 +1,5 @@
-#ifndef STARTUP_H
-#define STARTUP_H
+#ifndef STARTUP_INC
+#define STARTUP_INC
 
 #include <stdint.h>
 #include "TTerm.h"

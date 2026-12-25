@@ -8,21 +8,19 @@
 #include <string.h>
 #include <stdarg.h>
 #include <stdlib.h>
+#include <stdio.h>
+
 #include "FreeRTOS.h"
 #include "task.h"
-#include "semphr.h"
-#include "stream_buffer.h"
 #include "TTerm.h"
+#include "ff.h"
 #include "Boot.h"
-#include "THex.h"
 #include "SerialLink.h"
-#include "FTP.h"
 #include "cybtldr_parse.h"
 #include "cybtldr_command.h"
 #include "communication_api.h"
 #include "cybtldr_api.h"
-#include "include/FiberComms.h"
-#include "include/ini.h"
+#include "FiberComms.h"
 #include "min.h"
 #include "min_id.h"
 

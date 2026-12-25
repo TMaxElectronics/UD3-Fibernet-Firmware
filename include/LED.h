@@ -1,5 +1,5 @@
-#ifndef LED
-#define LED
+#ifndef LED_INC
+#define LED_INC
 
 #include <xc.h>
 #include <stdint.h>

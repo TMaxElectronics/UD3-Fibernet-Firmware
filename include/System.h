@@ -1,5 +1,5 @@
-#ifndef SYSTEM_H
-#define SYSTEM_H
+#ifndef SYSTEM_INC
+#define SYSTEM_INC
 
 #include <xc.h>
 #include <stdint.h>

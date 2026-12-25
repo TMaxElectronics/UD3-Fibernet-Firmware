@@ -1,5 +1,5 @@
-#ifndef FiberComms_H
-#define FiberComms_H
+#ifndef FIBERCOMMS_INC
+#define FIBERCOMMS_INC
 
 #include <xc.h>
 #include <stdint.h>

@@ -25,7 +25,7 @@
 #define app_iotop_H
 
 #include "TTerm.h"
-#include "../include/FiberComms.h"
+#include "FiberComms.h"
 
 uint8_t REGISTER_iotop(TermCommandDescriptor * desc);
 

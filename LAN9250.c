@@ -1,5 +1,6 @@
 #include <xc.h>
 #include <stdint.h>
+#include <string.h>
 #include <sys/kmem.h>
 
 #include "FreeRTOS.h"
@@ -19,6 +20,8 @@
 
 SemaphoreHandle_t ETH_commsSem;
 SemaphoreHandle_t ETH_commsWaitSem;
+
+static void ETH_run( void *pvParameters );
 uint16_t packetCount = 0;
 SPIHandle_t * ETH_spi;
 

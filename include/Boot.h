@@ -2,8 +2,8 @@
  * UD3 bootloader: writes a .cyacd image to the UD3 (Boot.c)
  */
 
-#ifndef FIBER_BOOT_H
-#define FIBER_BOOT_H
+#ifndef BOOT_INC
+#define BOOT_INC
 
 #include <stdint.h>
 #include "TTerm.h"

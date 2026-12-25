@@ -4,8 +4,8 @@
  * the task that feeds received bytes to MIN, the debug print through MIN frames and the raw access the UD3
  * bootloader protocol uses.
  */
-#ifndef SERIAL_LINK_H
-#define SERIAL_LINK_H
+#ifndef SERIALLINK_INC
+#define SERIALLINK_INC
 
 #include <stdint.h>
 

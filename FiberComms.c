@@ -8,11 +8,12 @@
 
 #include <xc.h>
 #include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
 #include "FiberComms.h"
 #include "FreeRTOS_Sockets.h"
 #include "FreeRTOS_IP.h"
 #include "FreeRTOS_DHCP.h"
-#include "FreeRTOS_Sockets.h"
 #include "min.h"
 #include "LAN9250.h"
 #include "SerialLink.h"
@@ -21,7 +22,7 @@
 #include "startup.h"
 #include "Boot.h"
 #include "TTerm_cwd.h"
-#include "FreeRTOS/Core/include/stream_buffer.h"
+#include "stream_buffer.h"
 #include "semphr.h"
 #include "task.h"
 #include "apps/iotop.h"

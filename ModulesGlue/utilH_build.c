@@ -2,8 +2,7 @@
  * Builds Modules/utilH/util.c. util.c compares against the Endiannes_t
  * constants LITTLE_ENDIAN/BIG_ENDIAN, which XC32 2.41 also defines as macros
  * (1234/4321) in <sys/endian.h>. All headers util.c uses are included first,
- * then the macros are removed so util.c sees the enum constants. (System.h has no
- * include guard, so util.c includes it itself; its own headers are included here.)
+ * then the macros are removed so util.c sees the enum constants.
  */
 #include <stdint.h>
 #include <stdio.h>

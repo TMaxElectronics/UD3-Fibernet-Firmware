@@ -12,8 +12,8 @@
 #include "FreeRTOSConfig.h"
 #include "FreeRTOS.h"
 #include "LED.h"
-#include "FreeRTOS/TCPIP/include/FreeRTOS_Sockets.h"
-#include "include/System.h"
+#include "task.h"
+#include "System.h"
 
 //in LED task cycles (5 ms)
 #define LED_BLINK_TIME 10

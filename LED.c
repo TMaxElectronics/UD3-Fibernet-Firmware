@@ -15,6 +15,7 @@
 #include "task.h"
 #include "System.h"
 #include "AppConfig.h"
+#include "Board.h"
 
 //in LED task cycles (5 ms)
 #define LED_BLINK_TIME 10
@@ -33,16 +34,7 @@ const uint8_t LED_mallocFailedCode[] = {1,1,0xfe,0,0,1,0,0xff};
 const uint8_t LED_assertCode[] = {0, 1, 0xfe, 0, 0, 0, 0xfe, 0, 0, 0, 0xff};
 
 void LED_init(){
-    //IO
-    TRISACLR = _TRISA_TRISA2_MASK;
-    TRISBCLR = _TRISB_TRISB2_MASK | _TRISB_TRISB3_MASK;
-    
-    //Set LED pins to open drain and turn off r,g and b
-    ODCASET = _ODCA_ODCA2_MASK;
-    ODCBSET = _ODCB_ODCB2_MASK | _ODCB_ODCB3_MASK;
-    LATASET = _LATA_LATA2_MASK;
-    LATBSET = _LATB_LATB2_MASK | _LATB_LATB3_MASK;
-    
+    //the LED pins are set up (open drain outputs, all off) by BOARD_init
     xTaskCreate(LED_task, APP_TASK_LED_NAME, APP_TASK_LED_STACK, NULL, APP_TASK_LED_PRIO, NULL);
 }
 
@@ -51,9 +43,9 @@ static void LED_updateEthLED(){
     if(--ethLEDTime < 0){
         ethLEDTime = 0;
         if(ethReady){
-            LATBCLR = _LATB_LATB2_MASK;
+            BOARD_LED_ETH_ON();
         }else{
-            LATBSET = _LATB_LATB2_MASK;
+            BOARD_LED_ETH_OFF();
         }
     }
 }
@@ -65,33 +57,33 @@ void LED_task(void * params){
 
         if(--minLEDTime < 0){
             minLEDTime = 0;
-            LATASET = _LATA_LATA2_MASK;
+            BOARD_LED_MIN_OFF();
         }
         
         if(waitingForID){
             //still waiting for the UD3's ID: blink the error LED (takes priority over the other error states)
             if(++waitingBlinkCount >= LED_WAITING_BLINK_TIME){
                 waitingBlinkCount = 0;
-                LATBINV = _LATB_LATB3_MASK;
+                BOARD_LED_ERR_TOGGLE();
             }
             if(ethError){
-                LATBSET = _LATB_LATB2_MASK;
+                BOARD_LED_ETH_OFF();
             }else{
                 LED_updateEthLED();
             }
         }else if(ethError){
-            LATBSET = _LATB_LATB2_MASK;
+            BOARD_LED_ETH_OFF();
             
-            LATBCLR = _LATB_LATB3_MASK;
+            BOARD_LED_ERR_ON();
         }else{
             LED_updateEthLED();
 
             if(--errLEDTime < 0){
                 errLEDTime = 0;
-                LATBSET = _LATB_LATB3_MASK;
+                BOARD_LED_ERR_OFF();
             }else{
-                LATASET = _LATA_LATA2_MASK;
-                LATBSET = _LATB_LATB2_MASK;
+                BOARD_LED_MIN_OFF();
+                BOARD_LED_ETH_OFF();
             }
         }
         vTaskDelay(pdMS_TO_TICKS(5));
@@ -109,48 +101,48 @@ void LED_ethDHCPStateChangeHook(unsigned newState){
 void LED_setWaitingForID(unsigned waiting){
     waitingForID = waiting;
     //turn the error LED off, the LED task takes over from here
-    if(!waiting) LATBSET = _LATB_LATB3_MASK;
+    if(!waiting) BOARD_LED_ERR_OFF();
 }
 
 void LED_ethPacketReceivedHook(){
     ethLEDTime = LED_BLINK_TIME;
-    LATBINV = _LATB_LATB2_MASK;
+    BOARD_LED_ETH_TOGGLE();
 }
 
 void LED_minPacketReceivedHook(){
     minLEDTime = LED_BLINK_TIME;
-    LATAINV = _LATA_LATA2_MASK;
+    BOARD_LED_MIN_TOGGLE();
 }
 
 void LED_errorFlashHook(){
     errLEDTime = LED_BLINK_TIME;
-    LATBCLR = _LATB_LATB3_MASK;
-    LATASET = _LATA_LATA2_MASK;
-    LATBSET = _LATB_LATB2_MASK;
+    BOARD_LED_ERR_ON();
+    BOARD_LED_MIN_OFF();
+    BOARD_LED_ETH_OFF();
 }
 
 void LED_showCode(uint8_t * code){
     uint8_t currentPos = 0;
     
     //turn off all LEDs
-    LATASET = _LATA_LATA2_MASK;
-    LATBSET = _LATB_LATB2_MASK;
-    LATBSET = _LATB_LATB3_MASK;
+    BOARD_LED_MIN_OFF();
+    BOARD_LED_ETH_OFF();
+    BOARD_LED_ERR_OFF();
     
     //allows the debugger to skip out of this loop if desired
     unsigned cont = 1;
     while(cont){
         switch(code[currentPos]){
             case 0:     //short flash
-                LATBCLR = _LATB_LATB3_MASK;
+                BOARD_LED_ERR_ON();
                 SYS_waitCP0(LED_CODE_0_TIME);
-                LATBSET = _LATB_LATB3_MASK;
+                BOARD_LED_ERR_OFF();
                 break;
                 
             case 1:     //long flash
-                LATBCLR = _LATB_LATB3_MASK;
+                BOARD_LED_ERR_ON();
                 SYS_waitCP0(LED_CODE_1_TIME);
-                LATBSET = _LATB_LATB3_MASK;
+                BOARD_LED_ERR_OFF();
                 break;
                 
             case 0xfe:  //inter-character pause

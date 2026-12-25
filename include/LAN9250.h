@@ -12,8 +12,6 @@
 #include "SPI.h"
 #include "TTerm.h"
 
-#define ETH_CS LATBbits.LATB9
-#define ETH_RST LATBbits.LATB7
 
 #define LAN9250_INSTR_REGWRITE_SINGLE 0x02
 #define LAN9250_INSTR_REGREAD_SINGLE 0x03

@@ -11,6 +11,7 @@
 #include "semphr.h"
 #include "SPI.h"
 #include "System.h"
+#include "Board.h"
 #include "LAN9250.h"
 #include "SerialLink.h"
 #include "LED.h"
@@ -39,7 +40,7 @@ void ETH_init(){
     while(1){
         //wait until we deassert reset after powerup
         vTaskDelay(pdMS_TO_TICKS(25));
-        ETH_RST = 1;
+        BOARD_ETH_RST = 1;
         //wait for the chip to become ready after reset deassertion
         vTaskDelay(pdMS_TO_TICKS(25));
         
@@ -53,12 +54,12 @@ void ETH_init(){
         
         if(!(result & 0x08000000)){
             //we didn't get the ready flag. Try again after a little while
-            ETH_RST = 0;
+            BOARD_ETH_RST = 0;
             COMMS_eventHook(ETH_INIT_FAIL);
             vTaskDelay(pdMS_TO_TICKS(1000));
-            ETH_RST = 1;
+            BOARD_ETH_RST = 1;
             vTaskDelay(pdMS_TO_TICKS(1000));
-            ETH_RST = 0;
+            BOARD_ETH_RST = 0;
             vTaskDelay(pdMS_TO_TICKS(1000));
             continue;
         }
@@ -258,7 +259,7 @@ NetworkBufferDescriptor_t * ETH_readFrame(){
     }
     
     //begin pulling in data
-    ETH_CS = 0;
+    BOARD_ETH_CS = 0;
     
     //write the SPI command to start the read
     SPI_send(ETH_spi, LAN9250_INSTR_REGREAD_SINGLE);
@@ -284,7 +285,7 @@ NetworkBufferDescriptor_t * ETH_readFrame(){
     uint8_t remaining = 4 - (s.status.packetSize % 4);
     if(remaining != 4) while(remaining--) SPI_send(ETH_spi, 0xff);
     
-    ETH_CS = 1;
+    BOARD_ETH_CS = 1;
     
     return ret;
 }
@@ -333,7 +334,7 @@ BaseType_t ETH_writePacket(uint8_t * data, uint16_t length){
     ETH_writeReg(LAN9250_TX_DATA_FIFO, ((packetCount++) << 16) | length);
 
     //start the data write
-    ETH_CS = 0;
+    BOARD_ETH_CS = 0;
     SPI_send(ETH_spi, LAN9250_INSTR_REGWRITE_SINGLE);
     SPI_send(ETH_spi, LAN9250_TX_DATA_FIFO >> 8); SPI_send(ETH_spi, LAN9250_TX_DATA_FIFO & 0xff);    
     
@@ -351,7 +352,7 @@ BaseType_t ETH_writePacket(uint8_t * data, uint16_t length){
     uint8_t remaining = 4 - (length % 4);
     if(remaining != 4) while(remaining--) SPI_send(ETH_spi, 0xff);
 
-    ETH_CS = 1;
+    BOARD_ETH_CS = 1;
     xSemaphoreGive(ETH_commsSem);
     
     return pdTRUE;
@@ -372,7 +373,7 @@ uint16_t ETH_getTXStatusCount(){
 }
 
 uint32_t ETH_readReg(uint16_t addr){
-    ETH_CS = 0;
+    BOARD_ETH_CS = 0;
     SPI_send(ETH_spi, LAN9250_INSTR_REGREAD_SINGLE);
     SPI_send(ETH_spi, addr >> 8); SPI_send(ETH_spi, addr);
     uint32_t ret = 0;
@@ -380,19 +381,19 @@ uint32_t ETH_readReg(uint16_t addr){
     ret |= (SPI_send(ETH_spi, 0xff) << 8)    & 0xff00;
     ret |= (SPI_send(ETH_spi, 0xff) << 16)   & 0xff0000;
     ret |= (SPI_send(ETH_spi, 0xff) << 24)   & 0xff000000;
-    ETH_CS = 1;
+    BOARD_ETH_CS = 1;
     return ret;
 }
 
 void ETH_writeReg(uint32_t addr, uint32_t value){
-    ETH_CS = 0;
+    BOARD_ETH_CS = 0;
     SPI_send(ETH_spi, LAN9250_INSTR_REGWRITE_SINGLE);
     SPI_send(ETH_spi, addr >> 8); SPI_send(ETH_spi, addr);
     SPI_send(ETH_spi, value);
     SPI_send(ETH_spi, value >> 8);
     SPI_send(ETH_spi, value >> 16);
     SPI_send(ETH_spi, value >> 24);
-    ETH_CS = 1;
+    BOARD_ETH_CS = 1;
 }
 
 //check if we can communicate with the mac

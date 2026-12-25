@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include "SPI.h"
 #include "System.h"
+#include "Board.h"
 #include "FiberComms.h"
 #include "FS.h"
 #include "diskio.h"
@@ -37,7 +38,7 @@ void FS_task(void * params){
     unsigned SDintialized = 0;
     
     while(1){
-        unsigned currState = FS_isCardPresent();
+        unsigned currState = BOARD_isCardPresent();
         if(currState != SDState){
             SDState = currState;
             if(SDState){        //sd card was just connected
@@ -72,10 +73,6 @@ void FS_task(void * params){
         
         vTaskDelay(pdMS_TO_TICKS(FS_CARD_POLL_MS));
     }
-}
-
-unsigned FS_isCardPresent(){
-    return !PORTAbits.RA0;
 }
 
 //size of the path buffers: the longest path FatFs can handle plus the NUL

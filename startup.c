@@ -27,7 +27,7 @@
 #include "SerialLink.h"
 #include "ini.h"
 #include "LED.h"
-#include "ConfigPerformance.h"
+#include "Board.h"
 
 uint8_t MAC_ADDRESS[6] = {DEF_MAC_ADDR};
 uint8_t IP_ADDRESS[4] = {DEF_IP_ADDRESS};
@@ -41,7 +41,6 @@ char UD3_sn[12] = "0";
 static void startupTask();
 static void crcReset();
 static uint32_t crcProc(uint8_t byte);
-static void prvSetupHardware();
 uint32_t BL_result;
 static volatile unsigned networkStarted = pdFALSE;
 
@@ -49,7 +48,10 @@ void startServices(){
     BL_result = TMR2;
     TMR2 = 0;
     
-    prvSetupHardware();
+    BOARD_init();
+    SERIAL_init(SERIAL_DEFAULT_BAUD, SERIAL_TX_PIN_REG, SERIAL_RX_PIN_CODE);
+    LED_init();
+    
     COMMS_init();
     
     TERM_addCommand(CMD_getBLState, "getBLState", "shows the last bootloader exit code", 0, &TERM_defaultList);
@@ -231,46 +233,6 @@ static uint32_t crcProc(uint8_t byte){
         currCrc = (currCrc >> 1) ^ (0xedb88320U & mask);
     }
     return currCrc;
-}
-
-static void prvSetupHardware(){
-	/* Configure the hardware for maximum performance. */
-	vHardwareConfigurePerformance();
-
-	/* Setup to use the external interrupt controller. */
-	vHardwareUseMultiVectoredInterrupts();
-
-	portENABLE_INTERRUPTS();
-    
-    /* initalize IO */
-    TRISA = 0xffff; //start with everything tri-stated
-    TRISB = 0xffff;
-    ANSELA = 0;     //disable all analog inputs, otherwise any digital read returns 0
-    ANSELB = 0;
-    
-    LATBSET = _LATB_LATB4_MASK | _LATB_LATB9_MASK;  //set CS lines
-    
-    TRISACLR = _TRISA_TRISA2_MASK | _TRISA_TRISA3_MASK | _TRISA_TRISA4_MASK;
-    TRISBCLR = _TRISB_TRISB2_MASK | _TRISB_TRISB3_MASK | _TRISB_TRISB4_MASK | _TRISB_TRISB7_MASK | _TRISB_TRISB8_MASK | _TRISB_TRISB9_MASK | _TRISB_TRISB14_MASK | _TRISB_TRISB15_MASK;
-    
-    //enable pull up on the SD card detect pin
-    CNPUASET = _CNPUA_CNPUA0_MASK;
-    
-    //Set LED pins to open drain and turn off r,g and b
-    ODCASET = _ODCA_ODCA2_MASK;
-    ODCBSET = _ODCB_ODCB2_MASK | _ODCB_ODCB3_MASK;
-    LATASET = _LATA_LATA2_MASK;
-    LATBSET = _LATB_LATB2_MASK | _LATB_LATB3_MASK;
-    
-    //turn on DMA
-    DMACON = _DMACON_ON_MASK;
-    DCRCCON = 0;
-    
-    SYS_startRunTimeCounter();
-    
-    SERIAL_init(SERIAL_DEFAULT_BAUD, SERIAL_TX_PIN_REG, SERIAL_RX_PIN_CODE);
-
-    LED_init();
 }
 
 uint8_t CMD_getBLState(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){

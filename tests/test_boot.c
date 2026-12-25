@@ -1,0 +1,425 @@
+/*
+ * Boot.c with the Cypress bootloader host (cybtldr_*.c): flashing a .cyacd image to the UD3. The other end is a small
+ * simulation of the UD3's bootloader behind WriteData() / ReadData() (communication_api.c isn't compiled: it reads the
+ * DMA registers).
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "test.h"
+#include "min_frame.h"
+#include "stub_rtos.h"
+#include "stub_drivers.h"
+#include "stub_fs.h"
+#include "FiberComms.h"
+#include "min_id.h"
+#include "UART.h"
+#include "Boot.h"
+#include "communication_api.h"
+#include "cybtldr_api.h"
+#include "cybtldr_command.h"
+#include "cybtldr_parse.h"
+
+extern TERMINAL_HANDLE * TERM_handle;
+
+//------------------------------------------------------------------------------------------- simulation of the bootloader
+#define ROWS        256
+#define ROW_SIZE    288
+#define SILICON_ID  0x2e16a069u
+#define LOG         "/UD3_flash.log"
+
+static struct{
+    uint8_t flash[2][ROWS][ROW_SIZE];
+    uint16_t size[2][ROWS];
+    uint8_t pending[ROW_SIZE * 2];
+    unsigned pendingLength;
+    uint8_t answer[64];
+    unsigned answerLength;
+    unsigned entered, left, commands, sizeQueries, programmed, longest;
+    //faults
+    int silent, corruptRow, firstStatus;
+    uint32_t siliconId, version;
+    unsigned lastRow;
+} ud3 = {.corruptRow = -1, .siliconId = SILICON_ID, .version = 0x010203, .lastRow = ROWS - 1};
+
+static const uint8_t * lastWritten;
+static TickType_t lastWrittenAt;
+
+static uint16_t sum(const uint8_t * data, unsigned length){
+    uint16_t s = 0;
+    while(length--) s += *data++;
+    return -s;
+}
+
+static void answer(uint8_t status, const void * data, unsigned length){
+    uint8_t * a = ud3.answer;
+    a[0] = 1; a[1] = status; a[2] = length; a[3] = 0;
+    memcpy(&a[4], data, length);
+    uint16_t checksum = sum(a, 4 + length);
+    a[4 + length] = checksum; a[5 + length] = checksum >> 8; a[6 + length] = 0x17;
+    ud3.answerLength = 7 + length;
+}
+
+int OpenConnection(void){ return CYRET_SUCCESS; }
+int CloseConnection(void){ return CYRET_SUCCESS; }
+
+int WriteData(uint8_t * packet, int length){
+    CHECK_EQ(UART_bootloader, pdTRUE);
+    lastWritten = packet;
+    lastWrittenAt = rtos_ticks;
+    ud3.commands++;
+    if(length > ud3.longest) ud3.longest = length;
+
+    //the packet itself: start, command, length, data, checksum, end
+    unsigned dataLength = packet[2] | (packet[3] << 8);
+    uint8_t * data = &packet[4];
+    CHECK_EQ(packet[0], 0x01);
+    CHECK_EQ(length, dataLength + 7);
+    CHECK_EQ(packet[length - 1], 0x17);
+    CHECK_EQ(packet[length - 3] | (packet[length - 2] << 8), sum(packet, length - 3));
+
+    ud3.answerLength = 0;
+    if(ud3.silent) return CYRET_SUCCESS;
+    unsigned row = data[1] | (data[2] << 8);
+    switch(packet[1]){
+        case 0x38:{     //enter
+            uint32_t id = ud3.siliconId, version = ud3.version;
+            uint8_t info[8] = {id, id >> 8, id >> 16, id >> 24, 0, version, version >> 8, version >> 16};
+            ud3.entered++;
+            answer(0, info, 8);
+            break;
+        }
+        case 0x32:{     //flash size
+            uint8_t range[4] = {0, 0, ud3.lastRow, ud3.lastRow >> 8};
+            ud3.sizeQueries++;
+            answer(0, range, 4);
+            break;
+        }
+        case 0x37:      //data of a row
+            memcpy(&ud3.pending[ud3.pendingLength], data, dataLength);
+            ud3.pendingLength += dataLength;
+            answer(0, NULL, 0);
+            break;
+        case 0x39:      //program
+            memcpy(&ud3.pending[ud3.pendingLength], &data[3], dataLength - 3);
+            ud3.pendingLength += dataLength - 3;
+            CHECK(data[0] < 2 && row < ROWS && ud3.pendingLength <= ROW_SIZE);
+            memcpy(ud3.flash[data[0]][row], ud3.pending, ud3.pendingLength);
+            ud3.size[data[0]][row] = ud3.pendingLength;
+            if(ud3.corruptRow == (int) row) ud3.flash[data[0]][row][5] ^= 1;
+            ud3.pendingLength = 0;
+            ud3.programmed++;
+            answer(ud3.firstStatus, NULL, 0);
+            break;
+        case 0x3a:{     //checksum of a row
+            uint8_t checksum = sum(ud3.flash[data[0]][row], ud3.size[data[0]][row]);
+            answer(0, &checksum, 1);
+            break;
+        }
+        case 0x3b:      //exit
+            ud3.left++;
+            break;
+        default: FAIL("unknown bootloader command 0x%02x", packet[1]);
+    }
+    return CYRET_SUCCESS;
+}
+
+int ReadData(uint8_t * data, int length){
+    if(ud3.answerLength < length){
+        rtos_ticks += 400;
+        return CYRET_ERR_COMM_MASK;
+    }
+    memcpy(data, ud3.answer, length);
+    rtos_ticks++;
+    return CYRET_SUCCESS;
+}
+
+//--------------------------------------------------------------------------------------------------------- .cyacd images
+static char image[40000];
+
+static void imageStart(const char * lineEnd){ sprintf(image, "%08X0000%s", SILICON_ID, lineEnd); }
+
+static uint8_t pattern(unsigned array, unsigned row, unsigned i){ return array * 91 + row * 13 + i * 3; }
+
+static void imageRow(unsigned array, unsigned row, unsigned size, const char * lineEnd){
+    char * end = image + strlen(image);
+    uint8_t s = array + row + (row >> 8) + size + (size >> 8);
+    end += sprintf(end, ":%02X%04X%04X", array, row, size);
+    for(unsigned i = 0; i < size; i++){
+        end += sprintf(end, "%02X", pattern(array, row, i));
+        s += pattern(array, row, i);
+    }
+    sprintf(end, "%02X%s", (uint8_t) -s, lineEnd);
+}
+
+static void checkRow(unsigned array, unsigned row, unsigned size){
+    CHECK_EQ(ud3.size[array][row], size);
+    for(unsigned i = 0; i < size; i++) CHECK_EQ(ud3.flash[array][row][i], pattern(array, row, i));
+}
+
+static void setup(void){
+    rtos_schedulerState = taskSCHEDULER_NOT_STARTED;
+    heap_fill = 0;
+    COMMS_init();
+    heap_fill = 0xa5;
+    rtos_schedulerState = taskSCHEDULER_RUNNING;
+    uart_queuedCount = 0;
+    uart_clearText();
+}
+
+//flashes the image, returns the CYRET code
+static int flash(void){
+    fs_addText("/fw.cyacd", image);
+    setup();
+    unsigned blocks = heap_blocks();
+    uint16_t result = 0xffff;
+    CHECK_EQ(BOOT_flashUD3("/fw.cyacd", &result), BOOT_RESULT_DONE);
+    CHECK_EQ(heap_blocks(), blocks);
+    CHECK_EQ(fs_openFiles(), 0);
+    CHECK_EQ(UART_bootloader, pdFALSE);
+    return result;
+}
+
+//--------------------------------------------------------------------------------------------------------- whole flashes
+TEST(flash_writes_every_row){
+    imageStart("\r\n");
+    imageRow(0, 20, 288, "\r\n");
+    imageRow(0, 21, 288, "\r\n");
+    imageRow(0, 255, 288, "\r\n");
+    imageRow(1, 0, 256, "\r\n");
+    CHECK_EQ(flash(), CYRET_SUCCESS);
+    CHECK_EQ(ud3.programmed, 4);
+    checkRow(0, 20, 288);
+    checkRow(0, 21, 288);
+    checkRow(0, 255, 288);
+    checkRow(1, 0, 256);
+    CHECK_EQ(ud3.entered, 1);
+    CHECK_EQ(ud3.left, 1);
+    CHECK_EQ(ud3.sizeQueries, 2);                               //once per array
+    CHECK(ud3.longest <= 255);
+    CHECK_CONTAINS(fs_content(LOG), "Finished with no errors");
+}
+
+TEST(flash_last_line_without_line_ending){
+    imageStart("\r\n");
+    imageRow(0, 20, 288, "");
+    CHECK_EQ(flash(), CYRET_SUCCESS);
+    checkRow(0, 20, 288);
+}
+
+//socket 0 "loader", then Ctrl-C and the command "bootloader" for the UD3's terminal, 3 s before the protocol starts
+TEST(flash_sends_the_ud3_into_its_bootloader){
+    MinFrame socket = minFrame_plain(MIN_ID_SOCKET, "\x00\x01loader\x00", 9);
+    MinFrame terminal = minFrame_plain(MIN_ID_TERM, "\x03\r\nbootloader\r\n", 15);
+    imageStart("\r\n");
+    TickType_t begin = rtos_ticks;
+    CHECK_EQ(flash(), CYRET_SUCCESS);
+    CHECK_EQ(uart_queuedCount, 2);
+    CHECK_EQ(uart_queued[0].length, socket.length);
+    CHECK_MEM(uart_queued[0].data, socket.data, socket.length);
+    CHECK_EQ(uart_queued[1].length, terminal.length);
+    CHECK_MEM(uart_queued[1].data, terminal.data, terminal.length);
+    CHECK(lastWrittenAt - begin >= 3000);
+    CHECK_EQ(uart_flushes, 2);                                  //before and after the bootloader protocol
+}
+
+TEST(flash_wrong_device){
+    ud3.siliconId = SILICON_ID + 1;
+    imageStart("\r\n");
+    imageRow(0, 20, 288, "\r\n");
+    CHECK_EQ(flash(), CYRET_ERR_DEVICE);
+    CHECK_EQ(ud3.programmed, 0);
+    CHECK_EQ(ud3.left, 1);
+    CHECK_CONTAINS(fs_content(LOG), "does not match the desired device");
+}
+
+TEST(flash_wrong_bootloader_version){
+    ud3.version = 0x020000;
+    imageStart("\r\n");
+    CHECK_EQ(flash(), CYRET_ERR_VERSION);
+}
+
+TEST(flash_row_outside_the_flash){
+    ud3.lastRow = 100;
+    imageStart("\r\n");
+    imageRow(0, 100, 288, "\r\n");
+    imageRow(0, 101, 288, "\r\n");
+    imageRow(0, 50, 288, "\r\n");
+    CHECK_EQ(flash(), CYRET_ERR_ROW);
+    CHECK_EQ(ud3.programmed, 1);                                //nothing after the error
+    CHECK_EQ(ud3.left, 1);
+}
+
+TEST(flash_verifies_every_row){
+    ud3.corruptRow = 21;
+    imageStart("\r\n");
+    imageRow(0, 20, 288, "\r\n");
+    imageRow(0, 21, 288, "\r\n");
+    imageRow(0, 22, 288, "\r\n");
+    CHECK_EQ(flash(), CYRET_ERR_CHECKSUM);
+    CHECK_EQ(ud3.programmed, 2);
+    CHECK_CONTAINS(fs_content(LOG), "Unknown error: 8");
+}
+
+TEST(flash_error_of_the_bootloader){
+    ud3.firstStatus = 0x0a;
+    imageStart("\r\n");
+    imageRow(0, 20, 288, "\r\n");
+    CHECK_EQ(flash(), CYRET_ERR_BTLDR_MASK | 0x0a);
+}
+
+TEST(flash_ud3_does_not_answer){
+    ud3.silent = 1;
+    imageStart("\r\n");
+    imageRow(0, 20, 288, "\r\n");
+    CHECK_EQ(flash(), CYRET_ERR_COMM_MASK);
+    CHECK_EQ(ud3.commands, 2);                                  //enter and exit
+}
+
+TEST(flash_damaged_row){
+    imageStart("\r\n");
+    imageRow(0, 20, 288, "\r\n");
+    image[strlen(image) - 6] = 0;                               //two bytes missing
+    strcat(image, "\r\n");
+    CHECK_EQ(flash(), CYRET_ERR_DATA);
+    CHECK_EQ(ud3.programmed, 0);
+}
+
+TEST(flash_empty_file){
+    CHECK_EQ(flash(), CYRET_ERR_EOF);
+    CHECK_EQ(ud3.commands, 0);
+}
+
+TEST(flash_without_file_or_log){
+    setup();
+    unsigned blocks = heap_blocks();
+    CHECK_EQ(BOOT_flashUD3("/no.cyacd", NULL), BOOT_RESULT_NO_FILE);
+    fs_addText("/fw.cyacd", "");
+    fs_addDir(LOG);
+    CHECK_EQ(BOOT_flashUD3("/fw.cyacd", NULL), BOOT_RESULT_NO_LOG);
+    CHECK_EQ(uart_queuedCount, 0);                              //the UD3 is left alone
+    CHECK_EQ(heap_blocks(), blocks);
+    CHECK_EQ(fs_openFiles(), 0);
+}
+
+TEST(flash_without_memory){
+    fs_addText("/fw.cyacd", "");
+    setup();
+    unsigned blocks = heap_blocks();
+    heap_failAfter(3);                                          //two files and the line buffer
+    CHECK_EQ(BOOT_flashUD3("/fw.cyacd", NULL), BOOT_RESULT_NO_MEMORY);
+    CHECK_EQ(uart_queuedCount, 0);
+    CHECK_EQ(heap_blocks(), blocks);
+    CHECK_EQ(fs_openFiles(), 0);
+}
+
+XFAIL(flash_image_with_lf_line_endings, "BOOT_flashUD3 (Boot.c) only strips CR LF: an image with LF line endings (saved "
+      "by an editor, checked out by git) fails with error 3, after the UD3 was sent into its bootloader"){
+    imageStart("\n");
+    imageRow(0, 20, 288, "\n");
+    CHECK_EQ(flash(), CYRET_SUCCESS);
+}
+
+XFAIL(flash_of_another_file_leaves_the_ud3_alone, "BOOT_flashUD3 (Boot.c) sends the UD3 into its bootloader before it "
+      "looks at the file; with an unreadable header it then never sends the exit command"){
+    strcpy(image, "hello\r\n");
+    flash();
+    CHECK_EQ(uart_queuedCount, 0);
+}
+
+XFAIL(exit_command_is_sent_before_its_buffer_is_freed, "CyBtldr_EndBootloadOperation (cybtldr_api.c) frees the packet right "
+      "after WriteData(), which only queues the pointer (UART_queBuffer, freeAfterSend 0): the DMA still reads it"){
+    imageStart("\r\n");
+    flash();
+    CHECK(heap_freedAt(lastWritten) > lastWrittenAt);
+}
+
+//--------------------------------------------------------------------------------------------------- "boot" in the terminal
+static const char * command(const char * line){
+    uart_clearText();
+    TERM_processBuffer((uint8_t *) line, strlen(line), TERM_handle);
+    return uart_text;
+}
+
+TEST(boot_command){
+    imageStart("\r\n");
+    imageRow(0, 20, 288, "\r\n");
+    fs_addText("/my fw.cyacd", image);
+    setup();
+    CHECK_CONTAINS(command("boot \"/my fw.cyacd\"\r"), "Finished with no errors");
+    checkRow(0, 20, 288);
+    CHECK_CONTAINS(command("boot\r"), "boot [file]");
+    CHECK_CONTAINS(command("boot -?\r"), "boot [file]");
+    CHECK_CONTAINS(command("boot /no\r"), "Can't open \"/no\"");
+}
+
+XFAIL(boot_command_in_a_directory, "CMD_boot (Boot.c; CMD_verify in startup.c as well) doesn't resolve the name against "
+      "the terminal's working directory, unlike cat, cd and the FTP commands"){
+    imageStart("\r\n");
+    fs_addDir("/fw");
+    fs_addText("/fw/a.cyacd", image);
+    setup();
+    command("cd fw\r");
+    CHECK_CONTAINS(command("boot a.cyacd\r"), "Finished with no errors");
+}
+
+//----------------------------------------------------------------------------------------------------- packets and parsing
+TEST(packet_bytes){
+    uint8_t packet[MAX_COMMAND_SIZE];
+    unsigned long length, answerLength;
+    CyBtldr_CreateEnterBootLoaderCmd(packet, &length, &answerLength);
+    CHECK_EQ(length, 7);
+    CHECK_EQ(answerLength, 15);
+    CHECK_MEM(packet, "\x01\x38\x00\x00\xc7\xff\x17", 7);
+    CyBtldr_CreateExitBootLoaderCmd(packet, &length, &answerLength);
+    CHECK_EQ(length, 8);
+    CHECK_MEM(packet, "\x01\x3b\x01\x00\x00\xc3\xff\x17", 8);
+    CyBtldr_CreateProgramRowCmd(1, 0x0203, (uint8_t *) "\xaa\xbb", 2, packet, &length, &answerLength);
+    CHECK_EQ(length, 12);
+    CHECK_EQ(answerLength, 7);
+    CHECK_MEM(packet, "\x01\x39\x05\x00\x01\x03\x02\xaa\xbb\x56\xfe\x17", 12);
+}
+
+TEST(packet_crc){
+    CyBtldr_SetCheckSumType(CRC_CHECKSUM);
+    CHECK_EQ(CyBtldr_ComputeChecksum((uint8_t *) "\x01\x38\x00\x00", 4), 0x09a0);
+}
+
+TEST(header){
+    unsigned long id = 0;
+    uint8_t revision = 0, checksumType = 9;
+    CHECK_EQ(CyBtldr_ParseHeader(14, (uint8_t *) "2E16A0690701\r\n", &id, &revision, &checksumType), CYRET_SUCCESS);
+    CHECK_EQ(id, SILICON_ID);
+    CHECK_EQ(revision, 7);
+    CHECK_EQ(checksumType, 1);
+    CHECK_EQ(CyBtldr_ParseHeader(8, (uint8_t *) "2E16A069", &id, &revision, &checksumType), CYRET_ERR_LENGTH);
+    CHECK_EQ(CyBtldr_ParseHeader(13, (uint8_t *) "2E16A06900000", &id, &revision, &checksumType), CYRET_ERR_LENGTH);
+    CHECK_EQ(heap_blocks(), 0);
+}
+
+static int parseRow(const char * line, uint8_t * data, unsigned short * row, unsigned short * size){
+    uint8_t array, checksum;
+    int result = CyBtldr_ParseRowData(strlen(line), (uint8_t *) line, &array, row, data, size, &checksum);
+    if(result == CYRET_SUCCESS){ CHECK_EQ(array, 1); CHECK_EQ(checksum, 0xee); }
+    return result;
+}
+
+TEST(row){
+    uint8_t * data = pvPortMalloc(300);
+    unsigned short row, size;
+    CHECK_EQ(parseRow(":0100FF0003aAbBcCEE", data, &row, &size), CYRET_SUCCESS);
+    CHECK_EQ(row, 0xff);
+    CHECK_EQ(size, 3);
+    CHECK_MEM(data, "\xaa\xbb\xcc", 3);
+    CHECK_EQ(parseRow(":0100FF0004AABBCCEE", data, &row, &size), CYRET_ERR_DATA);
+    CHECK_EQ(parseRow("0100FF0003AABBCCEE", data, &row, &size), CYRET_ERR_CMD);
+    CHECK_EQ(parseRow(":01", data, &row, &size), CYRET_ERR_LENGTH);
+    CHECK_EQ(parseRow("", data, &row, &size), CYRET_ERR_LENGTH);
+}
+
+XFAIL(row_with_an_odd_number_of_digits, "CyBtldr_ParseRowData (cybtldr_parse.c) goes on after CyBtldr_FromAscii failed "
+      "and reads rowData[-1]; harmless today, the row is refused anyway"){
+    uint8_t * data = pvPortMalloc(300);
+    unsigned short row, size;
+    CHECK(parseRow(":0100FF0003AABBCCE", data, &row, &size) != CYRET_SUCCESS);
+}

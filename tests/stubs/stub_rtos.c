@@ -11,7 +11,7 @@
 
 static uint8_t arena[ARENA_SIZE] __attribute__((aligned(16)));
 static size_t arenaUsed = 0;
-static struct{ uint8_t * ptr; size_t size; int freed; } blocks[MAX_BLOCKS];
+static struct{ uint8_t * ptr; size_t size; int freed; TickType_t freedAt; } blocks[MAX_BLOCKS];
 static unsigned blockCount = 0;
 static int allocationsLeft = -1;
 static size_t reportedFree = 0;
@@ -41,6 +41,7 @@ void vPortFree(void * ptr){
         if(blocks[i].ptr != ptr) continue;
         if(blocks[i].freed) FAIL("block of %zu bytes freed twice", blocks[i].size);
         blocks[i].freed = 1;
+        blocks[i].freedAt = rtos_ticks;
         ASAN_POISON_MEMORY_REGION(ptr, blocks[i].size);
         return;
     }
@@ -62,6 +63,11 @@ size_t heap_bytes(void){
 int heap_isAllocated(const void * ptr){
     for(unsigned i = 0; i < blockCount; i++) if(blocks[i].ptr == ptr) return !blocks[i].freed;
     return 0;
+}
+
+TickType_t heap_freedAt(const void * ptr){
+    for(unsigned i = 0; i < blockCount; i++) if(blocks[i].ptr == ptr && blocks[i].freed) return blocks[i].freedAt;
+    FAIL("the block wasn't freed");
 }
 
 void heap_failAfter(int allocations){ allocationsLeft = allocations; }

@@ -12,6 +12,7 @@
 #include "ini.h"
 #include "System.h"
 #include "TTerm.h"
+#include "TTerm_cwd.h"
 #include "util.h"
 #include "UART.h"
 
@@ -271,6 +272,16 @@ XFAIL(terminal_unclosed_quote_is_an_error, "TERM_countArgs (TTerm.c) lacks the r
     openTerminal();
     type("args \"one two\r");
     CHECK_EQ(calls, 0);
+}
+
+//COMMS_init() adds the command
+XFAIL(terminal_echo_prints_percent_signs, "CMD_echo (TTerm_cwd.c) uses its text as the format string when it writes to a "
+      "file: \"echo %s > file\" reads a wild pointer"){
+    openTerminal();
+    TERM_addCommand(CMD_echo, "echo", "", 0, &TERM_defaultList);
+    type("echo 100%% > f.txt\r");
+    CHECK_STR(fs_content("/f.txt"), "100%%");
+    CHECK_CONTAINS(uart_text + strlen("echo 100%% > f.txt"), "100%%");
 }
 
 XFAIL(terminal_cat_syntax_error, "CMD_cat (TTerm_cwd.c) goes on after \"Syntax error\" with a freed buffer and an unset mode"){

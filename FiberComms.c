@@ -155,8 +155,7 @@ static void COMMS_pushEvent(Event_t evt){
 }
 
 void COMMS_eventHook(Event_t evt){
-    char cBuffer[16];
-    uint32_t ulIPAddress, ulNetMask, ulGatewayAddress, ulDNSServerAddress;
+    char cBuffer[NETCFG_IP_TEXT_SIZE];
     
     COMMS_pushEvent(evt);
     char buffer[50];
@@ -181,9 +180,7 @@ void COMMS_eventHook(Event_t evt){
             break;
             
         case ETH_DHCP_SUCCESS:
-            
-            FreeRTOS_GetAddressConfiguration( &ulIPAddress, &ulNetMask, &ulGatewayAddress, &ulDNSServerAddress );
-            FreeRTOS_inet_ntoa( ulIPAddress, cBuffer );
+            NETCFG_getIpText(cBuffer);
             char * string;
             if(NETCFG_isDhcpEnabled()){
                 string = "DHCP";
@@ -196,8 +193,7 @@ void COMMS_eventHook(Event_t evt){
             break;
             
         case ETH_DHCP_FAIL:
-            FreeRTOS_GetAddressConfiguration( &ulIPAddress, &ulNetMask, &ulGatewayAddress, &ulDNSServerAddress );
-            FreeRTOS_inet_ntoa( ulIPAddress, cBuffer );
+            NETCFG_getIpText(cBuffer);
             TERM_printDebug(TERM_handle, "DHCP Failed - reverted to defaults (IP=%s)\r\n", cBuffer);
             break;
             

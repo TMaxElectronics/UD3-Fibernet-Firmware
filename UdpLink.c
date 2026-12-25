@@ -16,6 +16,7 @@
 #include "LAN9250.h"
 #include "SerialLink.h"
 #include "UD3.h"
+#include "NetConfig.h"
 #include "LED.h"
 
 static char FIND_queryString[] = "FINDReq=1;";
@@ -47,24 +48,32 @@ void UDP_countTxFrame(uint16_t length){
     ConnectionStats.txBytesLast += length;
 }
 
+//The statistics task runs twice a second: what was counted since the last round, times 2, is the rate per second.
+//The averages are running averages, with 3 % (data) and 10 % (packets) of the new value per round.
+
+//bytes counted since the last round (reset here) -> data rate and its average
+static void UDP_updateDataRate(uint32_t * bytes, uint32_t * rateLast, uint32_t * rateAVG){
+    *rateLast = *bytes * 2;
+    *bytes = 0;
+    *rateAVG = ((*rateAVG * 97) + (*rateLast * 3)) / 100;
+}
+
+//packets counted in total -> packet rate and its average
+static void UDP_updatePacketRate(uint32_t packetsTotal, uint32_t * packetsLast, uint32_t * rateLast, uint32_t * rateAVG){
+    *rateLast = (packetsTotal - *packetsLast) * 2;
+    *packetsLast = packetsTotal;
+    *rateAVG = ((*rateAVG * 90) + (*rateLast * 10)) / 100;
+}
+
 void UDP_statsTask(void * params){
+    ConnStats_t * s = &ConnectionStats;
     
     while(1){
-        ConnectionStats.rxDataRateLast = ConnectionStats.rxBytesLast * 2;
-        ConnectionStats.rxBytesLast = 0;
-        ConnectionStats.rxDataRateAVG = ((ConnectionStats.rxDataRateAVG * 97) + (ConnectionStats.rxDataRateLast * 3)) / 100;
+        UDP_updateDataRate(&s->rxBytesLast, &s->rxDataRateLast, &s->rxDataRateAVG);
+        UDP_updateDataRate(&s->txBytesLast, &s->txDataRateLast, &s->txDataRateAVG);
         
-        ConnectionStats.txDataRateLast = ConnectionStats.txBytesLast * 2;
-        ConnectionStats.txBytesLast = 0;
-        ConnectionStats.txDataRateAVG = ((ConnectionStats.txDataRateAVG * 97) + (ConnectionStats.txDataRateLast * 3)) / 100;
-        
-        ConnectionStats.rxPacketRateLast = (ConnectionStats.rxPacketsTotal - ConnectionStats.rxPacketsLast) * 2;
-        ConnectionStats.rxPacketsLast = ConnectionStats.rxPacketsTotal;
-        ConnectionStats.rxPacketRateAVG = ((ConnectionStats.rxPacketRateAVG * 90) + (ConnectionStats.rxPacketRateLast * 10)) / 100;
-        
-        ConnectionStats.txPacketRateLast = (ConnectionStats.txPacketsTotal - ConnectionStats.txPacketsLast) * 2;
-        ConnectionStats.txPacketsLast = ConnectionStats.txPacketsTotal;
-        ConnectionStats.txPacketRateAVG = ((ConnectionStats.txPacketRateAVG * 90) + (ConnectionStats.txPacketRateLast * 10)) / 100;
+        UDP_updatePacketRate(s->rxPacketsTotal, &s->rxPacketsLast, &s->rxPacketRateLast, &s->rxPacketRateAVG);
+        UDP_updatePacketRate(s->txPacketsTotal, &s->txPacketsLast, &s->txPacketRateLast, &s->txPacketRateAVG);
         
         vTaskDelay(pdMS_TO_TICKS(500));
     }
@@ -148,12 +157,10 @@ void UDP_discoverTask(void * params){
 
                 //on the heap: this task has very little stack
                 char * response = pvPortMalloc(FIND_MAX_RESPONSE_SIZE);
-                char * IPAdrr = pvPortMalloc(16);
+                char * IPAdrr = pvPortMalloc(NETCFG_IP_TEXT_SIZE);
                 if(response != NULL && IPAdrr != NULL){
                     const uint8_t * MACAdrr = FreeRTOS_GetMACAddress();
-                    uint32_t ulIPAddress, ulNetMask, ulGatewayAddress, ulDNSServerAddress;
-                    FreeRTOS_GetAddressConfiguration(&ulIPAddress, &ulNetMask, &ulGatewayAddress, &ulDNSServerAddress);
-                    FreeRTOS_inet_ntoa(ulIPAddress, IPAdrr);
+                    NETCFG_getIpText(IPAdrr);
                     int length = snprintf(response, FIND_MAX_RESPONSE_SIZE, "FIND=1;IP=%s;HWADDR=%02x:%02x:%02x:%02x:%02x:%02x;DeviceName=%s;SN=%s;deviceType=UD3;", IPAdrr, MACAdrr[0], MACAdrr[1], MACAdrr[2], MACAdrr[3], MACAdrr[4], MACAdrr[5], UD3_getName(), UD3_getSerial());
                     if(length >= FIND_MAX_RESPONSE_SIZE) length = FIND_MAX_RESPONSE_SIZE - 1;
 

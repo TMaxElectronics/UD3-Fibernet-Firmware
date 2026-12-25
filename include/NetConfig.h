@@ -19,6 +19,10 @@ uint8_t NETCFG_isDhcpEnabled();
 void NETCFG_setMacFromSerial(uint32_t serial);
 const uint8_t * NETCFG_getMac(void);
 
+//the IP address in use, as text ("192.168.200.100"), into a buffer of NETCFG_IP_TEXT_SIZE bytes
+#define NETCFG_IP_TEXT_SIZE 16
+void NETCFG_getIpText(char * dst);
+
 //starts the IP stack with the addresses and the MAC address set until now
 void NETCFG_startStack(void);
 

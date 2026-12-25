@@ -78,6 +78,12 @@ const uint8_t * NETCFG_getMac(void){
     return MAC_ADDRESS;
 }
 
+void NETCFG_getIpText(char * dst){
+    uint32_t ulIPAddress, ulNetMask, ulGatewayAddress, ulDNSServerAddress;
+    FreeRTOS_GetAddressConfiguration(&ulIPAddress, &ulNetMask, &ulGatewayAddress, &ulDNSServerAddress);
+    FreeRTOS_inet_ntoa(ulIPAddress, dst);
+}
+
 void NETCFG_startStack(void){
     networkStarted = pdTRUE;
     FreeRTOS_IPInit(IP_ADDRESS, NETMASK, GATEWAYIP, DNSIP, MAC_ADDRESS);
@@ -144,55 +150,38 @@ static void help_ifconfig(TERMINAL_HANDLE * handle){
     ttprintf("\tdhcp\r\n");
 }
 
+//The address that follows "eth0", "netmask" or "gw": moves on to it, switches DHCP off and sets the address.
+//Returns 0 if there is no further argument or it is not an address (DHCP is then already off in the second case)
+static unsigned NETCFG_applyAddressArg(uint8_t * currArg, uint8_t argCount, char ** args, void (*setAddress)(uint32_t)){
+    if(++(*currArg) >= argCount) return 0;
+    dhcpEnable = pdFALSE;
+    uint32_t ip = FreeRTOS_inet_addr(args[*currArg]);
+    if(!ip) return 0;
+    setAddress(ip);
+    return 1;
+}
+
 uint8_t CMD_ifconfig(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     uint8_t currArg = 0;
-    uint32_t ip;
     for(;currArg<argCount; currArg++){
         if(strcmp(args[currArg], "-?") == 0){
             help_ifconfig(handle);
             return TERM_CMD_EXIT_SUCCESS;
         }
         if(strcmp(args[currArg], "eth0") == 0){
-            if(++currArg<argCount){
-                dhcpEnable = pdFALSE;
-                ip=FreeRTOS_inet_addr(args[currArg]);
-                if(ip){
-                    FreeRTOS_SetIPAddress(ip);
-                }else{
-                    help_ifconfig(handle);
-                    return TERM_CMD_EXIT_SUCCESS;
-                }
-            }else{
-               help_ifconfig(handle);
-               return TERM_CMD_EXIT_SUCCESS;
+            if(!NETCFG_applyAddressArg(&currArg, argCount, args, FreeRTOS_SetIPAddress)){
+                help_ifconfig(handle);
+                return TERM_CMD_EXIT_SUCCESS;
             }
         }
         if(strcmp(args[currArg], "netmask") == 0){
-            if(++currArg<argCount){
-                dhcpEnable = pdFALSE;
-                ip=FreeRTOS_inet_addr(args[currArg]);
-                if(ip){
-                    FreeRTOS_SetNetmask(ip);
-                }else{
-                    help_ifconfig(handle);
-                    return TERM_CMD_EXIT_SUCCESS;
-                }
-            }else{
+            if(!NETCFG_applyAddressArg(&currArg, argCount, args, FreeRTOS_SetNetmask)){
                 help_ifconfig(handle);
                 return TERM_CMD_EXIT_SUCCESS;
             }
         }
         if(strcmp(args[currArg], "gw") == 0){
-            if(++currArg<argCount){
-                dhcpEnable = pdFALSE;
-                ip=FreeRTOS_inet_addr(args[currArg]);
-                if(ip){
-                    FreeRTOS_SetGatewayAddress(ip);
-                }else{
-                    help_ifconfig(handle);
-                    return TERM_CMD_EXIT_SUCCESS;
-                }
-            }else{
+            if(!NETCFG_applyAddressArg(&currArg, argCount, args, FreeRTOS_SetGatewayAddress)){
                 help_ifconfig(handle);
                 return TERM_CMD_EXIT_SUCCESS;
             }

@@ -9,6 +9,7 @@
 #include "task.h"
 #include "semphr.h"
 #include "SPI.h"
+#include "System.h"
 #include "LAN9250.h"
 #include "SerialLink.h"
 #include "LED.h"
@@ -20,12 +21,11 @@ static TaskHandle_t TXTask = NULL;
 SemaphoreHandle_t ETH_commsSem;
 SemaphoreHandle_t ETH_commsWaitSem;
 uint16_t packetCount = 0;
-SPI_HANDLE * ETH_spi;
+SPIHandle_t * ETH_spi;
 
 void ETH_init(){
     //initialize our SPI handle
-    ETH_spi = SPI_createHandle(2);
-    SPI_init(ETH_spi, &RPB8R, 0b0011, 0, 400000);
+    ETH_spi = SYS_initSpi(2, &RPB8R, 0b0011, 0, 400000);
     
     ETH_commsSem = xSemaphoreCreateBinary();
     ETH_commsWaitSem = xSemaphoreCreateBinary();

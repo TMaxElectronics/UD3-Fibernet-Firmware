@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "SPI.h"
+#include "System.h"
 #include "FiberComms.h"
 #include "FS.h"
 #include "diskio.h"
@@ -12,8 +13,7 @@
 //#define DEBUG
 
 void FS_task(void * params){
-    SPI_HANDLE * handle = SPI_createHandle(1);
-    SPI_init(handle, &RPA4R, 0, 5, 400000);
+    SPIHandle_t * handle = SYS_initSpi(1, &RPA4R, 0, 5, 400000);
     disk_setSPIHandle(handle);
     
     FATFS * fso = pvPortMalloc(sizeof(FATFS));

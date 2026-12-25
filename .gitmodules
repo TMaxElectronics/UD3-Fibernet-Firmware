@@ -10,3 +10,6 @@
 [submodule "Modules/Pic32Uart"]
 	path = Modules/Pic32Uart
 	url = https://github.com/TMaxElectronics/Pic32Uart.git
+[submodule "Modules/Pic32Spi"]
+	path = Modules/Pic32Spi
+	url = https://github.com/TMaxElectronics/Pic32Spi.git

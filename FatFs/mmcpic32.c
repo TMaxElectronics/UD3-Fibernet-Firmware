@@ -74,7 +74,7 @@ static UINT CardType;
 
 #define INIT_TIMEOUT pdMS_TO_TICKS(100)
 
-SPI_HANDLE * SD_spiHandle;
+SPIHandle_t * SD_spiHandle;
 
 /*-----------------------------------------------------------------------*/
 /* Wait for card ready                                                   */
@@ -260,7 +260,7 @@ static int rcvr_datablock (BYTE *buff, UINT btr){
 	return 1;						/* Return with success */
 }
 
-void disk_setSPIHandle(SPI_HANDLE * handle){
+void disk_setSPIHandle(SPIHandle_t * handle){
     SD_spiHandle = handle;
 }
 

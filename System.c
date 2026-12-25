@@ -5,6 +5,7 @@
 #include "FreeRTOSConfig.h"
 #include "System.h"
 #include "task.h"
+#include "SPI.h"
 
 const char SYS_fullBar[] = "=======================================================";
 const char SYS_emptyBar[] = "-------------------------------------------------------";
@@ -25,6 +26,27 @@ uint32_t * SYS_makeCoherent(uint32_t * nonCoherent){
 
 uint32_t * SYS_makeNonCoherent(uint32_t * coherent){
     return coherent;
+}
+
+struct __SPIHandle_t__ * SYS_initSpi(uint32_t module, volatile uint32_t* SDOPin, uint8_t SDIPin, uint8_t spiMode, uint32_t clkFreq){
+    SPIHandle_t * handle = SPI_init(module, SDOPin, SDIPin, spiMode, clkFreq);
+    if(handle == NULL) return NULL;
+    
+    //the library doesn't initialise these fields of its handle (its memory is not zeroed). SPI_setDMAEnabled and
+    //SPI_sendBytes read them
+    handle->dmaEnabled = 0;
+    handle->rxDMA = NULL;
+    handle->txDMA = NULL;
+    handle->currentDevice = NULL;
+    
+    //The library samples the input in the middle of the data output time (SMP = 0) in modes 0 to 3. The Fibernet's
+    //own driver always sampled at the end (SMP = 1), so that is the setting the SD card and the LAN9250 have always
+    //been running with (24 MHz clock). Keep it.
+    handle->CON->ON = 0;
+    handle->CON->SMP = 1;
+    handle->CON->ON = 1;
+    
+    return handle;
 }
 
 uint32_t SYS_getCPULoadFine(TaskStatus_t * taskStats, uint32_t taskCount, uint32_t sysTime){

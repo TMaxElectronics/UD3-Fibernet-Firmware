@@ -7,6 +7,9 @@
 
 #include <xc.h>
 
+//Pic32Spi (at its current head) still uses the old name of the channel handle type
+#define DMA_HANDLE_t DmaHandle_t
+
 #define DMA_IEC             IEC1
 #define DMA_IFSCLR          IFS1CLR
 #define DMA_IEC_BASEMASK    _IEC1_DMA0IE_MASK

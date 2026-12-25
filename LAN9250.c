@@ -94,7 +94,7 @@ void ETH_init(){
     ETH_writeReg(LAN9250_LED_CTRL, 0b00000000111);
     
     //create RTOS task for polling the LAN's registers
-    xTaskCreate(ETH_run, "ethTask", configMINIMAL_STACK_SIZE + 125, NULL, tskIDLE_PRIORITY + 2, NULL );
+    xTaskCreate(ETH_run, APP_TASK_ETH_NAME, APP_TASK_ETH_STACK, NULL, APP_TASK_ETH_PRIO, NULL);
     xSemaphoreGive(ETH_commsSem);
     xSemaphoreGive(ETH_commsWaitSem);
            

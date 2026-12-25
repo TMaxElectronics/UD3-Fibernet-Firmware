@@ -47,8 +47,6 @@ StreamBufferHandle_t streamRx;
 static SemaphoreHandle_t udpTxMutex;
 static SemaphoreHandle_t uartTxMutex;
 
-#define STREAM_SIZE 255
-
 //shortest MIN frame we can get: 3 header bytes, id, length, 4 byte crc, EOF
 #define MIN_FRAME_MIN_LENGTH 10
 //offset of the length byte in a transport frame (3 header bytes, id, 4 byte sequence number)
@@ -79,11 +77,11 @@ void COMMS_init(){
     
     iotop_stat_ptr(&ConnectionStats);
     
-    streamRx = xStreamBufferCreate(STREAM_SIZE,1);
+    streamRx = xStreamBufferCreate(COMMS_TERM_STREAM_SIZE,1);
     term = TERM_createNewHandle(SERIAL_termPrint, 0, 1, &TERM_defaultList, 0, "root");
     TERM_handle = term;
     
-    xTaskCreate(Term_task, "Term", configMINIMAL_STACK_SIZE + 500, term, tskIDLE_PRIORITY + 2, NULL);
+    xTaskCreate(Term_task, APP_TASK_TERM_NAME, APP_TASK_TERM_STACK, term, APP_TASK_TERM_PRIO, NULL);
 }
 
 void COMMS_statsHandler(void * params){
@@ -239,7 +237,7 @@ static void send_and_free(uint8_t * min_payload, uint16_t len_payload){
 void min_application_handler(uint8_t min_id, uint8_t * min_payload, uint16_t len_payload, void * port){
     if(!deviceReady) if(startupMINHandler(min_id, min_payload, len_payload, port)) return;
     
-    if(min_id == 0xff){ //frame needs to be forwarded
+    if(min_id == MIN_ID_FORWARD){ //frame needs to be forwarded
         if(port == COMMS_UDP){
             //we should never actually get here
             SERIAL_queBuffer(min_payload, len_payload, 1);

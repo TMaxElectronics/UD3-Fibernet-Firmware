@@ -6,19 +6,16 @@
 #include "FreeRTOS.h"
 #include "stream_buffer.h"
 #include "TTerm.h"
-
-#define FIND_MAX_RESPONSE_SIZE 512
-
-#define COMMS_DATA_PORT 1337
-#define COMMS_DISCOVER_PORT 50022
-
-#define COMMS_UDP_BUFFER_SIZE 300
+#include "AppConfig.h"
 
 #define ALARM_PRIO_INFO       0
 #define ALARM_PRIO_WARN       1
 #define ALARM_PRIO_ALARM      2
 #define ALARM_PRIO_CRITICAL   3
 #define ALARM_NO_VALUE        0x80000000
+
+//ID with which min.c hands a complete transport frame to min_application_handler, to be forwarded as it is
+#define MIN_ID_FORWARD 0xff
 
 #define MIN_FRAME_INVALID 0xffff
 #define MIN_NON_TRANSPORT_FRAME 0xfffe

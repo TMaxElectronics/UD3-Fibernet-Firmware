@@ -35,12 +35,6 @@ uint8_t NETMASK[4] = {DEF_NETMASK};
 uint8_t DNSIP[4] = {DEF_DNSIP};
 uint8_t GATEWAYIP[4] = {DEF_GATEWAYIP};
 
-//how long we wait for the UD3's ID before starting the network without it (default MAC address)
-#define ID_TIMEOUT_MS           10000
-//how often we ask for the ID while waiting, and afterwards in the background
-#define ID_REQUEST_INTERVAL_MS  100
-#define ID_RETRY_INTERVAL_MS    500
-
 volatile unsigned deviceReady = 0;
 char UD3_name[17] = "unknown UD3";
 char UD3_sn[12] = "0";
@@ -62,10 +56,10 @@ void startServices(){
     TERM_addCommand(CMD_verify, "verify", "verifies a pic bootfile", 0, &TERM_defaultList);
     
     //create the FS task. (checks for SD card connection/removal)
-    xTaskCreate(FS_task, "fs Task", configMINIMAL_STACK_SIZE + 200, NULL , tskIDLE_PRIORITY + 1, NULL);
+    xTaskCreate(FS_task, APP_TASK_FS_NAME, APP_TASK_FS_STACK, NULL, APP_TASK_FS_PRIO, NULL);
     //TODO optimize stack usage and figure out why it needs to be this large
     
-    xTaskCreate(startupTask, "startTsk", configMINIMAL_STACK_SIZE + 400, NULL , tskIDLE_PRIORITY + 2, NULL);
+    xTaskCreate(startupTask, APP_TASK_STARTUP_NAME, APP_TASK_STARTUP_STACK, NULL, APP_TASK_STARTUP_PRIO, NULL);
 }
 
 
@@ -73,7 +67,7 @@ void startServices(){
 //as long as the network is not ready, we won't process any data for the transport protocol, so we call this handler instead
 unsigned startupMINHandler(uint8_t min_id, uint8_t * min_payload, uint16_t len_payload, void * port){
     switch(min_id){
-        case 0xff:
+        case MIN_ID_FORWARD:
             vPortFree(min_payload);
             break;
             
@@ -165,20 +159,18 @@ static int handler(void* user, const char* section, const char* name, const char
     return 1;
 }
 
-#define INI_N_TRYS 5
-
 //wait for the UD3 to boot so we can get the id and calculate our mac address
 static void startupTask(void * params){
     
-    vTaskDelay(200);
+    vTaskDelay(pdMS_TO_TICKS(STARTUP_CONFIG_DELAY_MS));
     
     int flag=0;
-    for(int i=0;i<INI_N_TRYS;i++){
-        flag = ini_parse("config.ini", handler, NULL);
+    for(int i=0;i<STARTUP_CONFIG_TRIES;i++){
+        flag = ini_parse(CONFIG_FILE_PATH, handler, NULL);
         if(flag==0){
             break;
         }
-        vTaskDelay(200);
+        vTaskDelay(pdMS_TO_TICKS(STARTUP_CONFIG_DELAY_MS));
     }
     if(flag != 0){
         COMMS_pushAlarm(ALARM_PRIO_WARN, "FiberNet: No config file starting default", ALARM_NO_VALUE);
@@ -205,10 +197,10 @@ static void startupTask(void * params){
     
     //create the listener tasks
     
-    xTaskCreate(FTP_task, "ftp Task", configMINIMAL_STACK_SIZE + 50, NULL , tskIDLE_PRIORITY + 1, NULL);
-    xTaskCreate(COMMS_udpDataHandler, "udpRecv", configMINIMAL_STACK_SIZE + 50, NULL , tskIDLE_PRIORITY + 2, NULL);
-    xTaskCreate(COMMS_udpDiscoverHandler, "udpDisc", configMINIMAL_STACK_SIZE + 50, NULL , tskIDLE_PRIORITY + 1, NULL);
-    xTaskCreate(COMMS_statsHandler, "paCcount", configMINIMAL_STACK_SIZE , NULL , tskIDLE_PRIORITY + 1, NULL);
+    xTaskCreate(FTP_task, APP_TASK_FTP_NAME, APP_TASK_FTP_STACK, NULL, APP_TASK_FTP_PRIO, NULL);
+    xTaskCreate(COMMS_udpDataHandler, APP_TASK_UDP_DATA_NAME, APP_TASK_UDP_DATA_STACK, NULL, APP_TASK_UDP_DATA_PRIO, NULL);
+    xTaskCreate(COMMS_udpDiscoverHandler, APP_TASK_UDP_DISCOVER_NAME, APP_TASK_UDP_DISCOVER_STACK, NULL, APP_TASK_UDP_DISCOVER_PRIO, NULL);
+    xTaskCreate(COMMS_statsHandler, APP_TASK_STATS_NAME, APP_TASK_STATS_STACK, NULL, APP_TASK_STATS_PRIO, NULL);
     
     //inform the UD3
     COMMS_pushAlarm(ALARM_PRIO_INFO, deviceReady ? "FiberNet networking started" : "FiberNet networking started without UD3 ID (default MAC)", ALARM_NO_VALUE);
@@ -276,7 +268,7 @@ static void prvSetupHardware(){
     
     SYS_startRunTimeCounter();
     
-    SERIAL_init(460800, &RPA3R, 0b0001);
+    SERIAL_init(SERIAL_DEFAULT_BAUD, SERIAL_TX_PIN_REG, SERIAL_RX_PIN_CODE);
 
     LED_init();
 }

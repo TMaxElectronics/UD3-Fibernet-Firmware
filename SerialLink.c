@@ -24,9 +24,6 @@
 #define SERIAL_UART_MODULE 2
 #define SERIAL_PPS_U2TX 0b0010
 
-//number of buffers that can wait to be sent
-#define SERIAL_SENDQUEUE_LENGTH 35
-
 //how long a buffer may wait for the transmitter to become free
 #define SERIAL_SEND_TIMEOUT pdMS_TO_TICKS(1000)
 
@@ -86,8 +83,8 @@ void SERIAL_init(uint32_t baud, volatile uint32_t* TXPinReg, uint8_t RXPinReg){
     SERIAL_sendQueue = xQueueCreate(SERIAL_SENDQUEUE_LENGTH, sizeof(SerialSendQueueElement_t*));
 
     //Serial Send / Receive Tasks
-    xTaskCreate(SERIAL_sendTask, "SSendTsk", configMINIMAL_STACK_SIZE + 50, NULL, tskIDLE_PRIORITY + 4, NULL);
-    xTaskCreate(SERIAL_receiveTask, "SRecvTsk", configMINIMAL_STACK_SIZE + 175, NULL, tskIDLE_PRIORITY + 2, NULL);
+    xTaskCreate(SERIAL_sendTask, APP_TASK_SERIAL_SEND_NAME, APP_TASK_SERIAL_SEND_STACK, NULL, APP_TASK_SERIAL_SEND_PRIO, NULL);
+    xTaskCreate(SERIAL_receiveTask, APP_TASK_SERIAL_RECV_NAME, APP_TASK_SERIAL_RECV_STACK, NULL, APP_TASK_SERIAL_RECV_PRIO, NULL);
 
     //switch on receiver and transmitter (the receive DMA has to run before this point to avoid an overflow in the
     //time that we initialize other stuff)

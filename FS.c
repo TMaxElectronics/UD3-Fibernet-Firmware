@@ -41,7 +41,7 @@ void FS_task(void * params){
         if(currState != SDState){
             SDState = currState;
             if(SDState){        //sd card was just connected
-                vTaskDelay(50);
+                vTaskDelay(pdMS_TO_TICKS(FS_CARD_POLL_MS));
             }else{              //sd card was just removed
                 SDintialized = 0;
                 FS_cardReady = 0;
@@ -61,16 +61,16 @@ void FS_task(void * params){
                 
                 //the bootloader has flashed /boot.hex (if it was valid), mark it as done so it isn't flashed again.
                 //f_rename fails if the target exists, so remove an old one first
-                FIL * file = f_open("/boot.hex", FA_READ);
+                FIL * file = f_open(BL_BOOTFILE_PATH, FA_READ);
                 if(file){
                     f_close(file);
-                    f_unlink("/bootDone.hex");
-                    f_rename("/boot.hex", "/bootDone.hex");
+                    f_unlink(BL_BOOTFILE_DONE_PATH);
+                    f_rename(BL_BOOTFILE_PATH, BL_BOOTFILE_DONE_PATH);
                 }
             }
         }
         
-        vTaskDelay(50/portTICK_PERIOD_MS);
+        vTaskDelay(pdMS_TO_TICKS(FS_CARD_POLL_MS));
     }
 }
 

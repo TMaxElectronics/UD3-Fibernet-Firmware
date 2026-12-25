@@ -78,6 +78,7 @@
       <itemPath>include/DMAconfig.h</itemPath>
       <itemPath>include/Pic32Types.h</itemPath>
       <itemPath>include/FiberComms.h</itemPath>
+      <itemPath>include/AppConfig.h</itemPath>
       <itemPath>include/min.h</itemPath>
       <itemPath>include/LED.h</itemPath>
       <itemPath>min_id.h</itemPath>

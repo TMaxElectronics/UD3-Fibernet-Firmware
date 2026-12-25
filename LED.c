@@ -14,6 +14,7 @@
 #include "LED.h"
 #include "task.h"
 #include "System.h"
+#include "AppConfig.h"
 
 //in LED task cycles (5 ms)
 #define LED_BLINK_TIME 10
@@ -42,7 +43,7 @@ void LED_init(){
     LATASET = _LATA_LATA2_MASK;
     LATBSET = _LATB_LATB2_MASK | _LATB_LATB3_MASK;
     
-    xTaskCreate(LED_task, "LED Task", configMINIMAL_STACK_SIZE, NULL, 1, NULL);
+    xTaskCreate(LED_task, APP_TASK_LED_NAME, APP_TASK_LED_STACK, NULL, APP_TASK_LED_PRIO, NULL);
 }
 
 //green LED: on once we have an IP address, blinks on received ethernet packets

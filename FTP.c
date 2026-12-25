@@ -15,9 +15,6 @@
 #include "TTerm_AC.h"
 #include "Boot.h"
 
-#define FTP_SERVER_PORT 21
-#define FTP_DATA_PORT 20
-
 #define FTP_PERMISSION_ROOT 0xaa
 #define FTP_PERMISSION_ANONYMOUS 0xee
 #define FTP_PERMISSION_NONE 0
@@ -162,7 +159,7 @@ void FTP_task(void * params){
         }
 
         //create the task that will take care of the new client. Needs a lot of stack because of FatFs :(
-        if(xTaskCreate(FTP_clientTask, "FTP Client", configMINIMAL_STACK_SIZE + 150, (void *) term, tskIDLE_PRIORITY + 1, NULL) != pdPASS){
+        if(xTaskCreate(FTP_clientTask, APP_TASK_FTP_CLIENT_NAME, APP_TASK_FTP_CLIENT_STACK, (void *) term, APP_TASK_FTP_CLIENT_PRIO, NULL) != pdPASS){
             FreeRTOS_closesocket(xConnectedSocket);
             TERM_destroyHandle(term);
             vPortFree(newClient);

@@ -25,7 +25,6 @@
 #include "min_id.h"
 
 #define BUFFER_SIZE 600
-#define BOOT_LOG_PATH "/UD3_flash.log"
 
 //MIN frames that make the UD3 enter its bootloader: open socket 0 with the info "loader"...
 static const uint8_t BOOT_socketFrame[] = "\x00\x01" "loader";                 //sent with its NUL (9 bytes)

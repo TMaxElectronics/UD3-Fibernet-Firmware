@@ -1,0 +1,273 @@
+/*
+ * startup.c (with the real ini.c, min.c and FiberComms.c): config.ini, the wait for the UD3's ID, MAC address and serial
+ * number, start of the network, check of a boot file.
+ */
+#include <stdio.h>
+#include <string.h>
+#include "test.h"
+#include "min_frame.h"
+#include "stub_rtos.h"
+#include "stub_net.h"
+#include "stub_drivers.h"
+#include "stub_fs.h"
+#include "FiberComms.h"
+#include "min.h"
+#include "min_id.h"
+#include "startup.h"
+#include "System.h"
+
+extern uint32_t BL_result;
+extern TERMINAL_HANDLE * TERM_handle;
+
+//what the UD3 answers to MIN_ID_EVENT / EVENT_GET_INFO (UD3 firmware: struct __event_response, tsk_min.c)
+static const uint8_t ID_RESPONSE[28] = {
+    1, 1, 0, 0,                                     //event, struct version, 2 bytes padding
+    0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, //unique ID
+    'T','e','s','t',' ','c','o','i','l', 0, 0, 0, 0, 0, 0, 0
+};
+//the serial number is the CRC32 of the unique ID, without the final inversion: ~0x3fca88c5 (Python: zlib.crc32)
+#define SERIAL_TEXT "c035773a"
+static const uint8_t SERIAL_MAC[6] = {0xde, 0xad, 0x3a, 0x77, 0x35, 0xc0};
+static const uint8_t DEFAULT_MAC[6] = {0xde, 0xad, 0xbe, 0xef, 0xfe, 0xed};
+
+static unsigned delays;
+static unsigned answerAfter;                        //delays until the UD3 answers, 0: never
+static unsigned stopAfter;
+
+static void fromUD3(const void * payload, unsigned length){
+    MinFrame frame = minFrame_plain(MIN_ID_EVENT, payload, length);
+    min_poll(COMMS_UART, frame.data, frame.length);
+}
+static void onDelay(TickType_t ticks){
+    delays++;
+    if(uart_queuedCount > 60) uart_queuedCount = 0;
+    if(delays == answerAfter) fromUD3(ID_RESPONSE, sizeof(ID_RESPONSE));
+    if(delays == stopAfter) task_stop();
+}
+
+static void boot(void){
+    memcpy(MAC_ADDRESS, DEFAULT_MAC, 6);
+    rtos_schedulerState = taskSCHEDULER_NOT_STARTED;
+    heap_fill = 0;
+    startServices();
+    heap_fill = 0xa5;
+    rtos_schedulerState = taskSCHEDULER_RUNNING;
+    rtos_onDelay = onDelay;
+    uart_queuedCount = 0;
+    uart_clearText();
+}
+static void start(void){ boot(); task_run("startTsk"); }
+
+//counts the alarms with this text queued for the UD3
+static unsigned alarmCount(const char * text){
+    unsigned count = 0;
+    for(unsigned i = 0; i < uart_queuedCount; i++){
+        if(uart_queued[i].data[3] == MIN_ID_ALARM && strcmp((char *) &uart_queued[i].data[10], text) == 0) count++;
+    }
+    return count;
+}
+
+TEST(id_response_layout_matches_the_ud3){
+    CHECK_EQ(sizeof(EVENT_ID_RESPONSE), 28);
+    CHECK_EQ(offsetof(EVENT_ID_RESPONSE, unique_id), 4);
+    CHECK_EQ(offsetof(EVENT_ID_RESPONSE, udname), 12);
+}
+
+TEST(services_create_their_tasks){
+    boot();
+    CHECK(task_exists("Term"));
+    CHECK(task_exists("fs Task"));
+    CHECK(task_exists("startTsk"));
+    CHECK(!task_exists("ftp Task"));
+}
+
+//------------------------------------------------------------------------------------------------------- the UD3's answer
+TEST(ud3_id_sets_mac_name_and_serial_number){
+    fs_addText("/config.ini", "");
+    answerAfter = 5;
+    start();
+    CHECK_EQ(deviceReady, 1);
+    CHECK_STR(UD3_name, "Test coil");
+    CHECK_STR(UD3_sn, SERIAL_TEXT);
+    CHECK_MEM(net_mac, SERIAL_MAC, 6);
+    CHECK_EQ(net_initCount, 1);
+    CHECK_EQ(led_waitingForID, 0);
+    CHECK(task_exists("ftp Task") && task_exists("udpRecv") && task_exists("udpDisc") && task_exists("paCcount"));
+    CHECK_EQ(alarmCount("FiberNet networking started"), 1);
+}
+
+TEST(id_is_requested_until_the_ud3_answers){
+    MinFrame request = minFrame_plain(MIN_ID_EVENT, "\x01", 1);
+    fs_addText("/config.ini", "");
+    answerAfter = 5;
+    start();
+    unsigned requests = 0;
+    for(unsigned i = 0; i < uart_queuedCount; i++){
+        requests += uart_queued[i].length == request.length && memcmp(uart_queued[i].data, request.data, request.length) == 0;
+    }
+    CHECK_EQ(requests, 4);                          //the first delay is the start delay
+}
+
+TEST(network_starts_without_the_ud3_after_10_seconds){
+    fs_addText("/config.ini", "");
+    boot();
+    TickType_t begin = rtos_ticks;
+    stopAfter = 1 + 100 + 1;
+    task_run("startTsk");
+    CHECK_EQ(net_initCount, 1);
+    CHECK_MEM(net_mac, DEFAULT_MAC, 6);
+    CHECK_EQ(rtos_ticks - begin, 200 + 10000 + 500);
+    CHECK_EQ(led_waitingForID, 1);
+    CHECK(task_exists("ftp Task"));
+}
+
+TEST(late_id_keeps_the_mac_address){
+    fs_addText("/config.ini", "");
+    answerAfter = 1 + 100 + 3;
+    start();
+    CHECK_EQ(deviceReady, 1);
+    CHECK_STR(UD3_name, "Test coil");
+    CHECK_STR(UD3_sn, SERIAL_TEXT);
+    CHECK_MEM(MAC_ADDRESS, DEFAULT_MAC, 6);
+    CHECK_EQ(led_waitingForID, 0);
+}
+
+TEST(bad_id_responses_are_ignored){
+    uint8_t response[28];
+    boot();
+    fromUD3(ID_RESPONSE, 27);                       //truncated
+    CHECK_EQ(deviceReady, 0);
+    memcpy(response, ID_RESPONSE, 28);
+    response[1] = 2;                                //newer struct
+    fromUD3(response, 28);
+    CHECK_EQ(deviceReady, 0);
+    fromUD3("", 0);
+    fromUD3("\x04", 1);                             //another event
+    CHECK_EQ(deviceReady, 0);
+    fromUD3(ID_RESPONSE, 28);
+    CHECK_EQ(deviceReady, 1);
+}
+
+TEST(name_of_16_characters_is_terminated){
+    uint8_t response[28];
+    memcpy(response, ID_RESPONSE, 28);
+    memcpy(&response[12], "0123456789abcdef", 16);
+    boot();
+    fromUD3(response, 28);
+    CHECK_STR(UD3_name, "0123456789abcdef");
+}
+
+TEST(frames_for_teslaterm_are_dropped_before_the_id){
+    MinFrame transport = minFrame_transport(9, 1, "abc", 3);
+    boot();
+    unsigned blocks = heap_blocks();
+    min_poll(COMMS_UART, transport.data, transport.length);
+    CHECK_EQ(heap_blocks(), blocks);
+    CHECK_EQ(led_minPackets, 0);
+}
+
+//------------------------------------------------------------------------------------------------------------ config.ini
+static void startWithConfig(const char * config){
+    if(config != NULL) fs_addText("/config.ini", config);
+    answerAfter = 20;
+    start();
+}
+#define IP(TEXT) FreeRTOS_inet_addr(TEXT)
+
+TEST(config_static_addresses){
+    startWithConfig("[network]\r\ndhcp = false\r\nip = 192.168.1.50 ; comment\r\nnetmask = 255.255.0.0\r\n"
+                    "gateway = 192.168.1.1\r\ndns = 8.8.8.8\r\n[com]\r\nbaudrate = 1000000\r\n");
+    CHECK_EQ(DHCP_enabled(), pdFALSE);
+    CHECK_EQ(net_ip, IP("192.168.1.50"));
+    CHECK_EQ(net_mask, IP("255.255.0.0"));
+    CHECK_EQ(net_gateway, IP("192.168.1.1"));
+    CHECK_EQ(net_dns, IP("8.8.8.8"));
+    CHECK_EQ(uart_baud, 1000000);
+    CHECK_EQ(fs_openFiles(), 0);
+}
+
+TEST(config_order_and_line_endings_do_not_matter){
+    startWithConfig("[com]\nbaudrate=921600\n\n[network]\n# comment\nip=10.1.2.3\ndhcp=false");
+    CHECK_EQ(DHCP_enabled(), pdFALSE);
+    CHECK_EQ(net_ip, IP("10.1.2.3"));
+    CHECK_EQ(uart_baud, 921600);
+}
+
+TEST(config_dhcp_is_on_for_anything_but_false){
+    startWithConfig("[network]\r\ndhcp = true\r\nip = 10.1.2.3\r\n");
+    CHECK_EQ(DHCP_enabled(), pdTRUE);
+    CHECK_EQ(net_ip, IP("10.1.2.3"));               //the fallback
+}
+
+TEST(config_unknown_keys_and_wrong_baudrates_are_ignored){
+    startWithConfig("[network]\r\nspeed = 5\r\n[com]\r\nip = 1.2.3.4\r\nbaudrate = -5\r\n[other]\r\nbaudrate = 5\r\n");
+    CHECK_EQ(uart_baud, 0);
+    CHECK(net_ip != IP("1.2.3.4"));
+}
+
+TEST(config_missing_file_uses_dhcp_and_raises_an_alarm){
+    DHCP_enable(pdFALSE);
+    startWithConfig(NULL);
+    CHECK_EQ(DHCP_enabled(), pdTRUE);
+    CHECK_EQ(alarmCount("FiberNet: No config file starting default"), 1);
+    CHECK_EQ(net_initCount, 1);
+}
+
+XFAIL(config_wrong_line_does_not_turn_dhcp_on, "startupTask (startup.c) treats a line ini_parse() can't read like a "
+      "missing config file: DHCP is switched on although the file says dhcp = false"){
+    startWithConfig("[network]\r\ndhcp = false\r\nip = 10.1.2.3\r\nthis line has no equals sign\r\n");
+    CHECK_EQ(net_ip, IP("10.1.2.3"));
+    CHECK_EQ(DHCP_enabled(), pdFALSE);
+}
+
+//------------------------------------------------------------------------------------------------------------- boot file
+#define HEX_OK      ":0400000001020304F2\r\n"
+#define HEX_EOF     ":00000001FF\r\n"
+#define HEX_PFM     ":020000041D00DD\r\n"          //following data at 0x1d000000: program flash
+
+static const char * verify(const char * content){
+    fs_addText("/fw.hex", content);
+    boot();
+    const char * line = "verify /fw.hex\r";
+    unsigned blocks = heap_blocks();
+    TERM_processBuffer((uint8_t *) line, strlen(line), TERM_handle);
+    CHECK_EQ(heap_blocks(), blocks + 1);            //the history entry
+    CHECK_EQ(fs_openFiles(), 0);
+    return uart_text;
+}
+
+TEST(verify_accepts_a_good_file){ CHECK_CONTAINS(verify(HEX_PFM HEX_OK HEX_EOF), "\"/fw.hex\" is valid"); }
+TEST(verify_rejects_a_wrong_checksum){ CHECK_CONTAINS(verify(HEX_PFM ":0400000001020304F3\r\n" HEX_EOF), "\"/fw.hex\" is invalid"); }
+TEST(verify_rejects_addresses_outside_the_flash){ CHECK_CONTAINS(verify(HEX_OK HEX_EOF), "\"/fw.hex\" is invalid"); }
+TEST(verify_rejects_other_text){ CHECK_CONTAINS(verify("hello\r\n"), "\"/fw.hex\" is invalid"); }
+
+TEST(verify_reports_a_missing_file){
+    boot();
+    TERM_processBuffer((uint8_t *) "verify /no.hex\r", 15, TERM_handle);
+    CHECK_CONTAINS(uart_text, "\"/no.hex\" could not be found");
+}
+
+XFAIL(verify_rejects_a_file_without_end_record, "BL_verifyFile (startup.c, and the same function of the SD bootloader, "
+      "PIC32_SD_BL.X/newmain.c) doesn't require the end record: an upload cut off between two lines is \"valid\""){
+    CHECK_CONTAINS(verify(HEX_PFM HEX_OK), "\"/fw.hex\" is invalid");
+}
+
+XFAIL(verify_accepts_records_of_64_bytes, "THEX_LINE_BUFFER_SIZE (THex.h) is 142, but f_gets() returns at most 4 "
+      "characters less than its buffer: a record of THEX_MAX_DATA (64) bytes is read in two parts and rejected"){
+    char line[200] = ":40000000";
+    for(int i = 0; i < 64; i++) strcat(line, "00");
+    strcat(line, "C0\r\n");
+    char file[400];
+    sprintf(file, "%s%s%s", HEX_PFM, line, HEX_EOF);
+    CHECK_CONTAINS(verify(file), "\"/fw.hex\" is valid");
+}
+
+TEST(getBLState_names_the_exit_code){
+    TMR2 = BOOTLOADER_EXIT_UPDATE_COMPLETE;         //the bootloader leaves its exit code in TMR2
+    boot();
+    TERM_processBuffer((uint8_t *) "getBLState\r", 11, TERM_handle);
+    CHECK_CONTAINS(uart_text, "BL_EXITCODE=BOOTLOADER_EXIT_UPDATE_COMPLETE");
+    BL_result = 77;
+    TERM_processBuffer((uint8_t *) "getBLState\r", 11, TERM_handle);
+    CHECK_CONTAINS(uart_text, "BL_EXITCODE=77 (invalid)");
+}

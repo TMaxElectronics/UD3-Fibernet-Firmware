@@ -13,16 +13,13 @@
 FW_DIRS  := .. ../FatFs ../THex ../ModulesGlue ../apps ../Modules/TTerm/Core
 FW_INC   := .. ../include ../THex/include ../FatFs/include ../apps ../FreeRTOS/Core/include \
             ../FreeRTOS/TCPIP/include ../FreeRTOS/TCPIP/portable/Compiler/GCC \
-            $(filter-out ../Modules/TTerm/include,$(wildcard ../Modules/*/include)) ../Modules/TTerm/Core/include
+            $(wildcard ../Modules/*/include) ../Modules/TTerm/Core/include ../Modules/TTerm/apps/include
 
-# firmware files linked into each area; what a test doesn't reach is dropped by the linker (--gc-sections)
-TTERM    := TTerm TTerm_AC TTerm_cmd TTerm_cwd
-FW_min      := min
-FW_comms    := FiberComms min startup ini THex System Boot FS UD3_Wrapper $(TTERM)
-FW_startup  := $(FW_comms)
-FW_ftp      := FTP FS $(TTERM)
-FW_boot     := Boot FS cybtldr_api cybtldr_command cybtldr_parse $(TTERM)
-FW_text     := ini THex System FS startup FiberComms min utilH_build $(TTERM)
+# firmware files linked into every area; what a test doesn't reach is dropped by the linker (--gc-sections)
+FW       := min FiberComms startup ini THex System FTP FS Boot cybtldr_api cybtldr_command cybtldr_parse UD3_Wrapper \
+            utilH_build TTerm TTerm_AC TTerm_cmd TTerm_cwd
+# test_min.c brings its own handlers instead of FiberComms.c
+FW_min   := min
 
 AREAS := $(patsubst test_%.c,%,$(wildcard test_*.c))
 # ------------------------------------------------------------------------------
@@ -52,7 +49,7 @@ $(AREAS): %: $(BUILD)/test_%
 	@./$<
 
 define AREA_RULE
-$(BUILD)/test_$(1): $(BUILD)/test_$(1).o $(BUILD)/framework/test.o $(STUBS) $(patsubst %,$(BUILD)/fw/%.o,$(FW_$(1)))
+$(BUILD)/test_$(1): $(BUILD)/test_$(1).o $(BUILD)/framework/test.o $(STUBS) $(patsubst %,$(BUILD)/fw/%.o,$(or $(FW_$(1)),$(FW)))
 	@$(CC) $(FLAGS) -Wl,--gc-sections $$^ -lm -o $$@
 endef
 $(foreach a,$(AREAS),$(eval $(call AREA_RULE,$(a))))

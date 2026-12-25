@@ -15,6 +15,7 @@ static struct{ uint8_t * ptr; size_t size; int freed; } blocks[MAX_BLOCKS];
 static unsigned blockCount = 0;
 static int allocationsLeft = -1;
 static size_t reportedFree = 0;
+uint8_t heap_fill = 0xa5;
 
 void * pvPortMalloc(size_t size){
     if(allocationsLeft == 0) return NULL;
@@ -28,7 +29,7 @@ void * pvPortMalloc(size_t size){
     uint8_t * ptr = &arena[arenaUsed];
     arenaUsed += (size + 15) & ~(size_t) 15;
     ASAN_UNPOISON_MEMORY_REGION(ptr, size);
-    memset(ptr, 0xa5, size);                    //the real heap doesn't clear memory either
+    memset(ptr, heap_fill, size);
     blocks[blockCount].ptr = ptr;
     blocks[blockCount++].size = size;
     return ptr;

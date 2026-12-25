@@ -15,6 +15,7 @@ unsigned heap_blocks(void);                     //number of blocks currently all
 size_t heap_bytes(void);
 int heap_isAllocated(const void * ptr);         //ptr is the start of a block that isn't freed
 void heap_failAfter(int allocations);           //the allocations after this many return NULL (-1: never)
+extern uint8_t heap_fill;                       //content of new blocks: garbage as in a used heap, set to 0 for the heap after a reset
 void heap_setFree(size_t bytes);                //what xPortGetFreeHeapSize() returns, 0: calculated
 
 //---- time

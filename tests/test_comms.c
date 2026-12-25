@@ -1,0 +1,457 @@
+/*
+ * FiberComms.c (with the real min.c): the bridge between Teslaterm (UDP) and the UD3 (UART), the FIND discovery, alarms
+ * and events for the UD3, key input of the terminal, and the network commands.
+ */
+#include <stdio.h>
+#include <string.h>
+#include "test.h"
+#include "min_frame.h"
+#include "stub_rtos.h"
+#include "stub_net.h"
+#include "stub_drivers.h"
+#include "FiberComms.h"
+#include "min.h"
+#include "min_id.h"
+#include "startup.h"
+#include "UART.h"
+#include "FreeRTOS_DHCP.h"
+
+extern ConnStats ConnectionStats;
+extern TERMINAL_HANDLE * TERM_handle;
+extern struct freertos_sockaddr lastClient;
+
+static const struct freertos_sockaddr CLIENT = {.sin_port = 0x3412, .sin_addr = 0x0a00a8c0};
+static unsigned blocksAfterInit;
+
+static void setup(void){
+    rtos_schedulerState = taskSCHEDULER_NOT_STARTED;
+    heap_fill = 0;                      //COMMS_init() runs right after the reset
+    COMMS_init();
+    heap_fill = 0xa5;
+    rtos_schedulerState = taskSCHEDULER_RUNNING;
+    deviceReady = 1;
+    uart_clearText();
+    uart_queuedCount = 0;
+    blocksAfterInit = heap_blocks();
+}
+
+//---- what arrives on the UDP socket the next task opens
+static struct{ const void * data; int length; } datagrams[16];
+static unsigned datagramCount;
+
+static void scriptSocket(Socket_t socket){
+    for(unsigned i = 0; i < datagramCount; i++){
+        net_receive(socket, datagrams[i].data, datagrams[i].length);
+        socket->rx[socket->rxCount - 1].from = CLIENT;
+    }
+    datagramCount = 0;
+}
+static void datagram(const void * data, int length){
+    datagrams[datagramCount].data = data;
+    datagrams[datagramCount++].length = length;
+}
+static Socket_t runDataHandler(void){
+    net_onCreate = scriptSocket;
+    task_call(COMMS_udpDataHandler, NULL);
+    return net_created(net_createdCount() - 1);
+}
+static void fromUD3(const MinFrame * frame){ min_poll(COMMS_UART, (uint8_t *) frame->data, frame->length); }
+
+static void checkQueued(unsigned index, const MinFrame * frame){
+    CHECK(index < uart_queuedCount);
+    CHECK_EQ(uart_queued[index].length, frame->length);
+    CHECK_MEM(uart_queued[index].data, frame->data, frame->length);
+}
+
+//---------------------------------------------------------------------------------------------------- Teslaterm -> UD3
+TEST(checkUDPFrame_classifies_packets){
+    MinFrame transport = minFrame_transport(20, 5, "abc", 3), plain = minFrame_plain(20, "abc", 3);
+    CHECK_EQ(min_checkUDPFrame(transport.data, transport.length), 3);
+    CHECK_EQ(min_checkUDPFrame(plain.data, plain.length), MIN_NON_TRANSPORT_FRAME);
+    CHECK_EQ(min_checkUDPFrame(transport.data, 9), MIN_FRAME_INVALID);
+    CHECK_EQ(min_checkUDPFrame(transport.data, 0), MIN_FRAME_INVALID);
+    for(int i = 0; i < 3; i++){
+        MinFrame bad = transport;
+        bad.data[i] = 0xab;
+        CHECK_EQ(min_checkUDPFrame(bad.data, bad.length), MIN_FRAME_INVALID);
+    }
+}
+
+TEST(udp_transport_frame_goes_to_the_uart_unchanged){
+    MinFrame frame = minFrame_transport(20, 5, "abc", 3);
+    setup();
+    datagram(frame.data, frame.length);
+    datagram(frame.data, frame.length);
+    Socket_t socket = runDataHandler();
+    CHECK_EQ(socket->local.sin_port, FreeRTOS_htons(1337));
+    CHECK_EQ(uart_queuedCount, 2);
+    checkQueued(0, &frame);
+    checkQueued(1, &frame);
+    CHECK_EQ(uart_queued[0].freeAfterSend, 1);
+    CHECK_EQ(led_ethPackets, 2);
+    CHECK_EQ(ConnectionStats.rxPacketsTotal, 2);
+    CHECK_EQ(ConnectionStats.rxBytesLast, 2 * frame.length);
+    CHECK_EQ(heap_blocks(), blocksAfterInit + 1);       //only the task's receive buffer
+}
+
+TEST(udp_plain_frame_is_sent_to_the_uart){
+    MinFrame frame = minFrame_plain(MIN_ID_SYNTH, "\xaa\xaa\x01", 3);
+    setup();
+    datagram(frame.data, frame.length);
+    runDataHandler();
+    CHECK_EQ(uart_queuedCount, 1);
+    checkQueued(0, &frame);
+    CHECK_EQ(heap_blocks(), blocksAfterInit + 1);
+}
+
+TEST(udp_invalid_packet_is_ignored){
+    setup();
+    datagram("this is not a MIN frame", 23);
+    datagram("\xaa\xaa\xaa", 3);
+    runDataHandler();
+    CHECK_EQ(uart_queuedCount, 0);
+}
+
+//while a .cyacd image is flashed the UART carries the bootloader protocol: nothing may get in between
+TEST(udp_nothing_reaches_the_uart_while_flashing){
+    MinFrame transport = minFrame_transport(20, 5, "abc", 3), plain = minFrame_plain(20, "abc", 3);
+    setup();
+    UART_bootloader = pdTRUE;
+    datagram(transport.data, transport.length);
+    datagram(plain.data, plain.length);
+    runDataHandler();
+    CHECK_EQ(uart_queuedCount, 0);
+}
+
+TEST(udp_debug_frame_runs_a_terminal_command){
+    MinFrame frame = minFrame_plain(MIN_ID_DEBUG, "testAlarm 2 fire 7\r", 19);
+    uint8_t payload[] = {2, 7, 0, 0, 0, 'f', 'i', 'r', 'e', 0};
+    MinFrame alarm = minFrame_plain(MIN_ID_ALARM, payload, sizeof(payload));
+    setup();
+    datagram(frame.data, frame.length);
+    runDataHandler();
+    CHECK_EQ(uart_queuedCount, 0);
+    task_run("Term");
+    CHECK_EQ(uart_queuedCount, 1);
+    checkQueued(0, &alarm);
+    CHECK_CONTAINS(uart_text, "Sent alarm: priority 2, text \"fire\", value 7");
+}
+
+static void memoryIsBack(TickType_t ticks){ heap_failAfter(-1); }
+
+TEST(udp_waits_for_memory_for_the_next_buffer){
+    MinFrame frame = minFrame_transport(20, 5, "abc", 3);
+    setup();
+    datagram(frame.data, frame.length);
+    datagram(frame.data, frame.length);
+    heap_failAfter(1);                                  //the first buffer
+    rtos_onDelay = memoryIsBack;
+    runDataHandler();
+    CHECK_EQ(uart_queuedCount, 2);
+}
+
+XFAIL(udp_longest_transport_frame_is_forwarded, "COMMS_UDP_BUFFER_SIZE (FiberComms.h) is 300: a transport frame with "
+      "stuff bytes can have about 400, the end of longer datagrams is lost"){
+    uint8_t payload[255];
+    memset(payload, 0xaa, sizeof(payload));
+    MinFrame frame = minFrame_transport(20, 5, payload, sizeof(payload));
+    CHECK(frame.length > 300 && frame.length <= MIN_FORWARD_BUFFER_SIZE);
+    setup();
+    datagram(frame.data, frame.length);
+    runDataHandler();
+    checkQueued(0, &frame);
+}
+
+//---------------------------------------------------------------------------------------------------- UD3 -> Teslaterm
+//opens the data socket and makes CLIENT the last client
+static Socket_t connectClient(void){
+    MinFrame frame = minFrame_transport(1, 0, "x", 1);
+    datagram(frame.data, frame.length);
+    Socket_t socket = runDataHandler();
+    uart_queuedCount = 0;
+    blocksAfterInit = heap_blocks();
+    return socket;
+}
+
+TEST(uart_transport_frame_goes_to_the_last_client_unchanged){
+    MinFrame frame = minFrame_transport(9, 0x00aaaa00, "\xaa\xaa\xaaxyz", 6);
+    setup();
+    Socket_t socket = connectClient();
+    fromUD3(&frame);
+    CHECK_EQ(socket->sentCount, 1);
+    CHECK_EQ(socket->sent[0].length, frame.length);
+    CHECK_MEM(socket->tx, frame.data, frame.length);
+    CHECK_EQ(socket->sent[0].to.sin_port, CLIENT.sin_port);
+    CHECK_EQ(socket->sent[0].to.sin_addr, CLIENT.sin_addr);
+    CHECK_EQ(uart_queuedCount, 0);
+    CHECK_EQ(led_minPackets, 1);
+    CHECK_EQ(ConnectionStats.txPacketsTotal, 1);
+    CHECK_EQ(ConnectionStats.txBytesLast, frame.length);
+    CHECK_EQ(heap_blocks(), blocksAfterInit);
+}
+
+TEST(uart_plain_frame_goes_to_the_last_client){
+    MinFrame frame = minFrame_plain(MIN_ID_WD, "\x01\x02", 2);
+    setup();
+    Socket_t socket = connectClient();
+    fromUD3(&frame);
+    CHECK_EQ(socket->sentCount, 1);
+    CHECK_EQ(socket->sent[0].length, frame.length);
+    CHECK_MEM(socket->tx, frame.data, frame.length);
+    CHECK_EQ(heap_blocks(), blocksAfterInit);
+}
+
+TEST(uart_frames_before_the_first_client_are_dropped){
+    MinFrame transport = minFrame_transport(9, 1, "abc", 3), plain = minFrame_plain(MIN_ID_WD, "\x01", 1);
+    setup();
+    fromUD3(&transport);
+    fromUD3(&plain);
+    CHECK_EQ(heap_blocks(), blocksAfterInit);
+    Socket_t socket = runDataHandler();                 //the socket is open, but nobody has sent anything
+    fromUD3(&transport);
+    CHECK_EQ(socket->sentCount, 0);
+}
+
+TEST(uart_frames_without_link_are_dropped){
+    MinFrame frame = minFrame_transport(9, 1, "abc", 3);
+    setup();
+    Socket_t socket = connectClient();
+    eth_linkUp = 0;
+    fromUD3(&frame);
+    CHECK_EQ(socket->sentCount, 0);
+    CHECK_EQ(heap_blocks(), blocksAfterInit);
+}
+
+//-------------------------------------------------------------------------------------------------- min.c's tx callbacks
+TEST(send_takes_and_gives_the_lock){
+    setup();
+    unsigned takes = rtos_mutexTakes;
+    min_send_frame(COMMS_UART, 1, (uint8_t *) "a", 1);
+    CHECK_EQ(rtos_mutexTakes, takes + 1);
+    CHECK_EQ(rtos_mutexesHeld, 0);
+}
+
+TEST(send_before_the_scheduler_runs_does_not_lock){
+    setup();
+    unsigned takes = rtos_mutexTakes;
+    rtos_schedulerState = taskSCHEDULER_NOT_STARTED;
+    min_send_frame(COMMS_UART, 1, (uint8_t *) "a", 1);
+    CHECK_EQ(rtos_mutexTakes, takes);
+    CHECK_EQ(uart_queuedCount, 1);
+}
+
+TEST(send_without_memory_drops_the_frame){
+    setup();
+    heap_failAfter(0);
+    min_send_frame(COMMS_UART, 1, (uint8_t *) "a", 1);
+    CHECK_EQ(uart_queuedCount, 0);
+    CHECK_EQ(rtos_mutexesHeld, 0);
+    heap_failAfter(-1);
+    min_send_frame(COMMS_UART, 1, (uint8_t *) "a", 1);
+    CHECK_EQ(uart_queuedCount, 1);
+}
+
+TEST(tx_space_is_the_free_heap_in_16_bit){
+    setup();
+    heap_setFree(70000);
+    CHECK_EQ(min_tx_space(COMMS_UART), 0xffff);
+    heap_setFree(1234);
+    CHECK_EQ(min_tx_space(COMMS_UART), 1234);
+}
+
+//----------------------------------------------------------------------------------------------------------- discovery
+static Socket_t runDiscovery(const void * query, int length){
+    datagram(query, length);
+    net_onCreate = scriptSocket;
+    task_call(COMMS_udpDiscoverHandler, NULL);
+    return net_created(net_createdCount() - 1);
+}
+
+TEST(find_query_is_answered_from_the_data_socket){
+    setup();
+    net_ip = FreeRTOS_inet_addr("192.168.1.42");
+    memcpy(net_mac, "\xde\xad\xbe\xef\x00\x01", 6);
+    strcpy(UD3_name, "My coil");
+    strcpy(UD3_sn, "1a2b3c4d");
+    Socket_t data = runDataHandler();
+    unsigned blocks = heap_blocks();
+    Socket_t discovery = runDiscovery("FINDReq=1;", 11);        //with its NUL
+    CHECK_EQ(discovery->local.sin_port, FreeRTOS_htons(50022));
+    CHECK_EQ(discovery->sentCount, 0);
+    CHECK_EQ(data->sentCount, 1);
+    CHECK_STR(data->tx, "FIND=1;IP=192.168.1.42;HWADDR=de:ad:be:ef:00:01;DeviceName=My coil;SN=1a2b3c4d;deviceType=UD3;");
+    CHECK_EQ(data->sent[0].to.sin_port, CLIENT.sin_port);
+    CHECK_EQ(ConnectionStats.findPacketsTotal, 1);
+    CHECK_EQ(heap_blocks(), blocks + 1);
+}
+
+TEST(find_other_packets_are_ignored){
+    setup();
+    Socket_t data = runDataHandler();
+    runDiscovery("FINDReq=1;", 10);                             //without the NUL
+    runDiscovery("FINDReq=2;", 11);
+    runDiscovery("FINDReq=1;\0\0", 12);
+    CHECK_EQ(data->sentCount, 0);
+}
+
+//----------------------------------------------------------------------------------------------------- alarms and events
+TEST(alarm_layout){
+    uint8_t payload[] = {ALARM_PRIO_WARN, 0x78, 0x56, 0x34, 0x12, 'H', 'i', 0};
+    MinFrame frame = minFrame_plain(MIN_ID_ALARM, payload, sizeof(payload));
+    setup();
+    COMMS_pushAlarm(ALARM_PRIO_WARN, "Hi", 0x12345678);
+    checkQueued(0, &frame);
+    CHECK_EQ(heap_blocks(), blocksAfterInit);
+}
+
+TEST(alarm_text_is_cut_to_one_frame){
+    char text[400];
+    uint8_t payload[255] = {ALARM_PRIO_ALARM, 0x00, 0x00, 0x00, 0x80};
+    memset(text, 'x', sizeof(text));
+    text[399] = 0;
+    memset(&payload[5], 'x', 249);                              //249 characters and the NUL
+    MinFrame frame = minFrame_plain(MIN_ID_ALARM, payload, sizeof(payload));
+    setup();
+    COMMS_pushAlarm(ALARM_PRIO_ALARM, text, ALARM_NO_VALUE);
+    checkQueued(0, &frame);
+}
+
+//the UD3 reads the event number from the first byte
+TEST(event_is_sent_to_the_ud3){
+    MinFrame frame = minFrame_plain(MIN_ID_EVENT, "\x04\x00\x00\x00", 4);
+    setup();
+    COMMS_eventHook(ETH_LINK_UP);
+    CHECK_EQ(uart_queuedCount, 1);
+    checkQueued(0, &frame);
+    CHECK_CONTAINS(uart_text, "link up");
+}
+
+TEST(event_dhcp_success_raises_an_alarm_with_the_address){
+    setup();
+    net_ip = FreeRTOS_inet_addr("10.0.0.7");
+    COMMS_eventHook(ETH_DHCP_SUCCESS);
+    CHECK_EQ(uart_queuedCount, 2);
+    CHECK_STR((char *) &uart_queued[1].data[10], "DHCP Successful (IP=10.0.0.7)");
+    DHCP_enable(pdFALSE);
+    COMMS_eventHook(ETH_DHCP_SUCCESS);
+    CHECK_STR((char *) &uart_queued[3].data[10], "IP Successful (IP=10.0.0.7)");
+}
+
+//----------------------------------------------------------------------------------------- keys for interactive commands
+static uint16_t key(const char * input){
+    xStreamBufferSend(streamRx, input, strlen(input), 0);
+    return FIBER_termGetKey(TERM_handle, 100);
+}
+
+TEST(keys_are_decoded){
+    static const struct{ const char * input; uint16_t key; } KEYS[] = {
+        {"q", 'q'}, {"\x03", CTRL_C}, {"\x1b", 0x1b},
+        {"\x1b[A", _VT100_CURSOR_UP}, {"\x1b[B", _VT100_CURSOR_DOWN},
+        {"\x1b[C", _VT100_CURSOR_FORWARD}, {"\x1b[D", _VT100_CURSOR_BACK},
+        {"\x1b[H", _VT100_KEY_POS1}, {"\x1bOH", _VT100_KEY_POS1}, {"\x1b[1~", _VT100_KEY_POS1}, {"\x1b[7~", _VT100_KEY_POS1},
+        {"\x1b[F", _VT100_KEY_END}, {"\x1bOF", _VT100_KEY_END}, {"\x1b[4~", _VT100_KEY_END}, {"\x1b[8~", _VT100_KEY_END},
+        {"\x1b[2~", _VT100_KEY_INS}, {"\x1b[3~", _VT100_KEY_DEL}, {"\x1b[5~", _VT100_KEY_PAGE_UP}, {"\x1b[6~", _VT100_KEY_PAGE_DOWN},
+        {"\x1b[Z", _VT100_BACKWARDS_TAB}, {"\x1b[1;5A", _VT100_CURSOR_UP},
+        {"\x1bx", _VT100_INVALID}, {"\x1b[9~", _VT100_INVALID}, {"\x1b[", _VT100_INVALID}, {"\x1b[X", _VT100_INVALID},
+    };
+    setup();
+    for(unsigned i = 0; i < sizeof(KEYS) / sizeof(KEYS[0]); i++){
+        uint16_t got = key(KEYS[i].input);
+        if(got != KEYS[i].key) FAIL("key %u is 0x%04x, expected 0x%04x", i, got, KEYS[i].key);
+    }
+}
+
+TEST(keys_are_read_one_at_a_time){
+    setup();
+    CHECK_EQ(key("a\x1b[Ab"), 'a');
+    CHECK_EQ(key(""), _VT100_CURSOR_UP);
+    CHECK_EQ(key(""), 'b');
+    TickType_t start = rtos_ticks;
+    CHECK_EQ(key(""), 0);
+    CHECK_EQ(rtos_ticks - start, 100);
+}
+
+TEST(keys_of_another_terminal_are_ctrl_c){
+    TERMINAL_HANDLE other;
+    setup();
+    CHECK_EQ(FIBER_termGetKey(&other, 100), CTRL_C);
+}
+
+//------------------------------------------------------------------------------------------------------------ commands
+static void command(const char * line){
+    TERM_processBuffer((uint8_t *) line, strlen(line), TERM_handle);
+    TERM_processBuffer((uint8_t *) "\r", 1, TERM_handle);
+}
+
+TEST(testAlarm_arguments){
+    setup();
+    command("testAlarm 1 \"two words\"");
+    CHECK_EQ(uart_queuedCount, 1);
+    CHECK_MEM(uart_queued[0].data + 5, "\x01\x00\x00\x00\x80two words", 15);
+    CHECK_CONTAINS(uart_text, "(no value)");
+    command("testAlarm 1");
+    CHECK_EQ(uart_queuedCount, 1);
+    CHECK_CONTAINS(uart_text, "Task returned with error code 0");
+}
+
+TEST(ifconfig_sets_the_static_configuration){
+    setup();
+    command("ifconfig eth0 192.168.1.5 netmask 255.255.255.0 gw 192.168.1.1");
+    CHECK_EQ(net_ip, FreeRTOS_inet_addr("192.168.1.5"));
+    CHECK_EQ(net_mask, FreeRTOS_inet_addr("255.255.255.0"));
+    CHECK_EQ(net_gateway, FreeRTOS_inet_addr("192.168.1.1"));
+    CHECK_EQ(DHCP_enabled(), pdFALSE);
+    CHECK_EQ(xApplicationDHCPHook(eDHCPPhasePreDiscover, 0), eDHCPStopNoChanges);
+    CHECK_CONTAINS(uart_text, "inet addr: 192.168.1.5 Mask: 255.255.255.0");
+}
+
+TEST(ifconfig_dhcp){
+    setup();
+    DHCP_enable(pdFALSE);
+    command("ifconfig dhcp");
+    CHECK_EQ(DHCP_enabled(), pdTRUE);
+    CHECK_EQ(net_dhcpRestarts, 1);
+    CHECK_EQ(xApplicationDHCPHook(eDHCPPhasePreDiscover, 0), eDHCPContinue);
+    CHECK_EQ(xApplicationDHCPHook(eDHCPPhasePreRequest, 0), eDHCPContinue);
+}
+
+TEST(ifconfig_wrong_arguments_show_the_help){
+    setup();
+    net_ip = 5;
+    command("ifconfig eth0 192.168.1.500");
+    command("ifconfig eth0");
+    CHECK_EQ(net_ip, 5);
+    CHECK_CONTAINS(uart_text, "netmask [netmask]");
+}
+
+//---------------------------------------------------------------------------------------------------------- statistics
+static unsigned rounds, packetsPerRound;
+static void traffic(TickType_t ticks){
+    CHECK_EQ(ticks, 500);
+    if(--rounds == 0) task_stop();
+    ConnectionStats.rxPacketsTotal += packetsPerRound;
+    ConnectionStats.rxBytesLast += 10 * packetsPerRound;
+}
+static void runStats(unsigned packets, unsigned count){
+    packetsPerRound = packets;
+    rounds = count;
+    rtos_onDelay = traffic;
+    task_call(COMMS_statsHandler, NULL);
+}
+
+TEST(stats_rates_are_per_second){
+    setup();
+    runStats(50, 2);                                            //50 packets in 500 ms
+    CHECK_EQ(ConnectionStats.rxPacketRateLast, 100);
+    CHECK_EQ(ConnectionStats.rxDataRateLast, 1000);
+    CHECK_EQ(ConnectionStats.rxPacketRateAVG, 10);
+    CHECK_EQ(ConnectionStats.rxDataRateAVG, 30);
+}
+
+XFAIL(stats_average_reaches_a_constant_rate, "COMMS_statsHandler (FiberComms.c) rounds the averages down in every step: "
+      "they stay up to 9 packets/s and 33 bytes/s too low, a steady 8 packets/s shows 0"){
+    setup();
+    runStats(4, 1000);
+    CHECK_EQ(ConnectionStats.rxPacketRateLast, 8);
+    CHECK_EQ(ConnectionStats.rxPacketRateAVG, 8);
+}

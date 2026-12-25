@@ -106,6 +106,8 @@
 //------------------------------------------------------------------------------------------------ network defaults
 //used until config.ini or DHCP say otherwise; the MAC address until the UD3 has sent its ID
 #define DEF_MAC_ADDR            0xde,0xad,0xbe,0xef,0xfe,0xed
+//if you want to keep the default mac address, uncomment the following line (networking will still wait for the UD3 info)
+//#define configUSE_DEFAULT_MAC
 #define DEF_IP_ADDRESS          192,168,200,100
 #define DEF_NETMASK             255,255,255,0
 #define DEF_DNSIP               0,0,0,0

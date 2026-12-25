@@ -17,7 +17,7 @@
 #include "LED.h"
 #include "FiberComms.h"
 #include "TTerm.h"
-#include "startup.h"
+#include "NetConfig.h"
 
 static SemaphoreHandle_t ETH_commsSem;
 SemaphoreHandle_t ETH_commsWaitSem;
@@ -71,7 +71,7 @@ void ETH_init(){
     SERIAL_printDebug("Phy is in %s mode\r\n", ((ETH_readPhy(LAN9250_PHY_SPECIAL_MODES) & 0x400) != 0) ? "fiber" : "copper");
     
     //write config registers
-    ETH_writeMacAddress(MAC_ADDRESS);
+    ETH_writeMacAddress((uint8_t *) NETCFG_getMac());
     
     //set the SPI clock to the maximum possible
     SPI_setCLKFreq(ETH_spi, 24000000);

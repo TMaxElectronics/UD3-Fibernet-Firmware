@@ -26,15 +26,9 @@
 #include "System.h"
 #include "THex.h"
 #include "SerialLink.h"
-#include "ini.h"
+#include "NetConfig.h"
 #include "LED.h"
 #include "Board.h"
-
-uint8_t MAC_ADDRESS[6] = {DEF_MAC_ADDR};
-uint8_t IP_ADDRESS[4] = {DEF_IP_ADDRESS};
-uint8_t NETMASK[4] = {DEF_NETMASK};
-uint8_t DNSIP[4] = {DEF_DNSIP};
-uint8_t GATEWAYIP[4] = {DEF_GATEWAYIP};
 
 volatile unsigned deviceReady = 0;
 char UD3_name[17] = "unknown UD3";
@@ -43,7 +37,6 @@ static void startupTask();
 static void crcReset();
 static uint32_t crcProc(uint8_t byte);
 uint32_t BL_result;
-static volatile unsigned networkStarted = pdFALSE;
 
 void startServices(){
     BL_result = TMR2;
@@ -97,11 +90,8 @@ unsigned startupMINHandler(uint8_t min_id, uint8_t * min_payload, uint16_t len_p
                     uint8_t currByte = 0;
                     for(currByte = 0; currByte < 8; currByte ++) serialNr = crcProc(id[currByte]);
                     
-#ifndef configUSE_DEFAULT_MAC
-                    //copy the data to the mac adress array. Only possible before the network is started: if the ID
-                    //arrives late we keep the default MAC address
-                    if(!networkStarted) memcpy(&MAC_ADDRESS[2], &serialNr, 4);
-#endif
+                    //our MAC address is made from it (if the network isn't running yet)
+                    NETCFG_setMacFromSerial(serialNr);
                     
                     //copy the UD3 name (the UD3 terminates it, but don't rely on that)
                     memcpy(UD3_name, data->udname, sizeof(data->udname));
@@ -128,40 +118,6 @@ unsigned startupMINHandler(uint8_t min_id, uint8_t * min_payload, uint16_t len_p
     return 1;
 }
 
-//store an address from the config file in one of the byte arrays FreeRTOS_IPInit() takes
-static void storeIP(uint8_t * dst, const char * value){
-    uint32_t ip = FreeRTOS_inet_addr(value);
-    memcpy(dst, &ip, sizeof(ip));
-}
-
-static int handler(void* user, const char* section, const char* name, const char* value){
-    #define MATCH(s, n) strcmp(section, s) == 0 && strcmp(name, n) == 0
-
-    if (MATCH("network", "dhcp")) {
-        if(strcmp(value,"false")==0){
-            DHCP_enable(pdFALSE);
-        }else{
-            DHCP_enable(pdTRUE);  
-        } 
-    } else if (MATCH("network", "ip")) {
-        //the addresses are only stored here, FreeRTOS_IPInit() applies them. With DHCP they are the fallback.
-        //(they used to be applied only if "dhcp = false" came first, and netmask/gateway/dns were set as the IP)
-        storeIP(IP_ADDRESS, value);
-    } else if (MATCH("network", "netmask")) {
-        storeIP(NETMASK, value);
-    } else if (MATCH("network", "gateway")) {
-        storeIP(GATEWAYIP, value);
-    } else if (MATCH("network", "dns")) {
-        storeIP(DNSIP, value);
-    } else if (MATCH("com", "baudrate")) {
-        int baud = atoi(value);
-        if(baud > 0) SERIAL_setBaud(baud);
-    } 
-
-
-    return 1;
-}
-
 //wait for the UD3 to boot so we can get the id and calculate our mac address
 static void startupTask(void * params){
     
@@ -169,7 +125,7 @@ static void startupTask(void * params){
     
     int flag=0;
     for(int i=0;i<STARTUP_CONFIG_TRIES;i++){
-        flag = ini_parse(CONFIG_FILE_PATH, handler, NULL);
+        flag = !NETCFG_loadFile(CONFIG_FILE_PATH);
         if(flag==0){
             break;
         }
@@ -195,8 +151,7 @@ static void startupTask(void * params){
     }
     
     //the configuration is ready -> start networking. From now on the MAC address can't change any more
-    networkStarted = pdTRUE;
-    FreeRTOS_IPInit(IP_ADDRESS, NETMASK, GATEWAYIP, DNSIP, MAC_ADDRESS);
+    NETCFG_startStack();
     
     //create the listener tasks
     

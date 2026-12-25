@@ -13,7 +13,6 @@
 #include "FiberComms.h"
 #include "FreeRTOS_Sockets.h"
 #include "FreeRTOS_IP.h"
-#include "FreeRTOS_DHCP.h"
 #include "min.h"
 #include "LAN9250.h"
 #include "SerialLink.h"
@@ -26,11 +25,11 @@
 #include "semphr.h"
 #include "task.h"
 #include "UdpLink.h"
+#include "NetConfig.h"
 #include "LED.h"
 
 struct min_context * COMMS_UDP;
 struct min_context * COMMS_UART;
-static uint8_t dhcpEnable = pdTRUE;
 //one mutex per MIN context, see min_tx_lock()
 static SemaphoreHandle_t udpTxMutex;
 static SemaphoreHandle_t uartTxMutex;
@@ -186,7 +185,7 @@ void COMMS_eventHook(Event evt){
             FreeRTOS_GetAddressConfiguration( &ulIPAddress, &ulNetMask, &ulGatewayAddress, &ulDNSServerAddress );
             FreeRTOS_inet_ntoa( ulIPAddress, cBuffer );
             char * string;
-            if(dhcpEnable){
+            if(DHCP_enabled()){
                 string = "DHCP";
             }else{
                 string = "IP";
@@ -265,142 +264,6 @@ uint8_t CMD_testAlarm(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     COMMS_pushAlarm(level, args[1], value);
     
     ttprintf("Sent alarm: priority %d, text \"%s\", value %d%s (length = %d)\r\n", level, args[1], value, (value == (int32_t) ALARM_NO_VALUE) ? " (no value)" : "", sizeof(MIN_ALARM_PAYLOAD_DESCRIPTOR) + strlen(args[1]) + 1);
-    
-    return TERM_CMD_EXIT_SUCCESS;
-}
-
-void DHCP_enable(uint8_t active){
-    dhcpEnable = active;
-}
-
-uint8_t DHCP_enabled(){
-    return dhcpEnable;
-}
-
-eDHCPCallbackAnswer_t xApplicationDHCPHook( eDHCPCallbackPhase_t eDHCPPhase, uint32_t ulIPAddress ){
-    
-eDHCPCallbackAnswer_t eReturn;
-
-  /* This hook is called in a couple of places during the DHCP process, as
-  identified by the eDHCPPhase parameter. */
-    switch( eDHCPPhase ){
-        case eDHCPPhasePreDiscover  :
-        /* A DHCP discovery is about to be sent out.  eDHCPContinue is
-        returned to allow the discovery to go out.
-
-        If eDHCPUseDefaults had been returned instead then the DHCP process
-        would be stopped and the statically configured IP address would be
-        used.
-
-        If eDHCPStopNoChanges had been returned instead then the DHCP
-        process would be stopped and whatever the current network
-        configuration was would continue to be used. */
-        if(dhcpEnable){
-            eReturn = eDHCPContinue;
-        }else{
-            eReturn = eDHCPStopNoChanges;
-        }
-        break;
-
-    case eDHCPPhasePreRequest  :
-      /* An offer has been received from the DHCP server, and the offered
-      IP address is passed in the ulIPAddress parameter.  Convert the
-      offered and statically allocated IP addresses to 32-bit values. */
-      
-        /* The sub-domains don?t match, so continue with the DHCP
-        process so the offered IP address is used. */
-        eReturn = eDHCPContinue;
- 
-      break;
-
-    default :
-      /* Cannot be reached, but set eReturn to prevent compiler warnings
-      where compilers are disposed to generating one. */
-      eReturn = eDHCPContinue;
-      break;
-  }
-
-  return eReturn;
-}
-
-static void help_ifconfig(TERMINAL_HANDLE * handle){
-    ttprintf("\teth0 [ip]\r\n");
-    ttprintf("\tnetmask [netmask]\r\n");
-    ttprintf("\tgw [gateway]\r\n");
-    ttprintf("\tdhcp\r\n");
-}
-
-uint8_t CMD_ifconfig(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
-    uint8_t currArg = 0;
-    uint32_t ip;
-    for(;currArg<argCount; currArg++){
-        if(strcmp(args[currArg], "-?") == 0){
-            help_ifconfig(handle);
-            return TERM_CMD_EXIT_SUCCESS;
-        }
-        if(strcmp(args[currArg], "eth0") == 0){
-            if(++currArg<argCount){
-                dhcpEnable = pdFALSE;                      
-                ip=FreeRTOS_inet_addr(args[currArg]);
-                if(ip){
-                    FreeRTOS_SetIPAddress(ip);
-                }else{
-                    help_ifconfig(handle);
-                    return TERM_CMD_EXIT_SUCCESS;
-                }
-            }else{
-               help_ifconfig(handle);
-               return TERM_CMD_EXIT_SUCCESS;
-            }
-        }
-        if(strcmp(args[currArg], "netmask") == 0){
-            if(++currArg<argCount){
-                dhcpEnable = pdFALSE;
-                ip=FreeRTOS_inet_addr(args[currArg]);
-                if(ip){
-                    FreeRTOS_SetNetmask(ip);
-                }else{
-                    help_ifconfig(handle);
-                    return TERM_CMD_EXIT_SUCCESS;
-                }
-            }else{
-                help_ifconfig(handle);
-                return TERM_CMD_EXIT_SUCCESS;
-            }
-        }
-        if(strcmp(args[currArg], "gw") == 0){
-            if(++currArg<argCount){
-                dhcpEnable = pdFALSE;
-                ip=FreeRTOS_inet_addr(args[currArg]);
-                if(ip){
-                    FreeRTOS_SetGatewayAddress(ip);
-                }else{
-                    help_ifconfig(handle);
-                    return TERM_CMD_EXIT_SUCCESS;
-                }
-            }else{
-                help_ifconfig(handle);
-                return TERM_CMD_EXIT_SUCCESS;
-            }
-        }
-        if(strcmp(args[currArg], "dhcp") == 0){
-            dhcpEnable = pdTRUE;
-            vDHCPProcess(pdTRUE);
-        }
-    }
-    
-    uint32_t ulIPAddress, ulNetMask, ulGatewayAddress, ulDNSServerAddress;
-    char buff[16];
-    FreeRTOS_GetAddressConfiguration(&ulIPAddress, &ulNetMask, &ulGatewayAddress, &ulDNSServerAddress);
-    ttprintf("eth0\r\x1b[%dCLink type: Ethernet  HWaddr %02x:%02x:%02x:%02x:%02x:%02x\r\n", 7, MAC_ADDRESS[0], MAC_ADDRESS[1], MAC_ADDRESS[2], MAC_ADDRESS[3], MAC_ADDRESS[4], MAC_ADDRESS[5]);
-    FreeRTOS_inet_ntoa(ulIPAddress, buff);
-    ttprintf("\x1b[%dCinet addr: %s ", 7, buff); 
-    FreeRTOS_inet_ntoa(ulNetMask, buff);
-    ttprintf("Mask: %s\r\n", buff);
-    FreeRTOS_inet_ntoa(ulGatewayAddress, buff);
-    ttprintf("\x1b[%dCgateway: %s ", 7, buff);
-    FreeRTOS_inet_ntoa(ulDNSServerAddress, buff);
-    ttprintf("dns: %s\r\n\n", buff);
     
     return TERM_CMD_EXIT_SUCCESS;
 }

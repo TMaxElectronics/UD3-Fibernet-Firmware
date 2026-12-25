@@ -12,6 +12,7 @@
 #include "FiberComms.h"
 #include "FiberTerm.h"
 #include "UdpLink.h"
+#include "NetConfig.h"
 #include "min.h"
 #include "min_id.h"
 #include "startup.h"

@@ -14,9 +14,12 @@
 #include "min.h"
 #include "min_id.h"
 #include "startup.h"
+#include "NetConfig.h"
 #include "System.h"
 
 extern uint32_t BL_result;
+//the MAC address is read-only for the firmware's other files; the tests reset it
+#define MAC_ADDRESS ((uint8_t *) NETCFG_getMac())
 extern TERMINAL_HANDLE * TERM_handle;
 
 //what the UD3 answers to MIN_ID_EVENT / EVENT_GET_INFO (UD3 firmware: struct __event_response, tsk_min.c)

@@ -23,6 +23,9 @@ unsigned UD3_isReady(void);
 const char * UD3_getName(void);
 const char * UD3_getSerial(void);
 
+//The serial number of a UD3: the CRC32 of its unique ID (as zlib's crc32, but without the final inversion)
+uint32_t UD3_serialFromId(const uint8_t * id, uint32_t length);
+
 //Handler for MIN frames while the UD3 hasn't answered yet (parameters as min_application_handler): takes the
 //ID response (sets name, serial number and our MAC address) and throws away transport frames from the UD3.
 //Returns 1 if the frame was dealt with, 0 if the normal handler has to take it

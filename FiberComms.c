@@ -17,7 +17,6 @@
 #include "LAN9250.h"
 #include "SerialLink.h"
 #include "min_id.h"
-#include "UD3_Wrapper.h"
 #include "TTerm.h"
 #include "startup.h"
 #include "Boot.h"

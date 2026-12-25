@@ -16,7 +16,7 @@ FW_INC   := .. ../include ../THex/include ../apps ../FreeRTOS/Core/include \
             $(wildcard ../Modules/*/include) ../Modules/TTerm/Core/include ../Modules/TTerm/apps/include
 
 # firmware files linked into every area; what a test doesn't reach is dropped by the linker (--gc-sections)
-FW       := min FiberComms startup ini THex System FTP FS Boot cybtldr_api cybtldr_command cybtldr_parse UD3_Wrapper \
+FW       := min FiberComms startup ini THex System FTP FS Boot cybtldr_api cybtldr_command cybtldr_parse \
             utilH_build TTerm TTerm_AC TTerm_cmd TTerm_cwd
 # test_min.c brings its own handlers instead of FiberComms.c
 FW_min   := min

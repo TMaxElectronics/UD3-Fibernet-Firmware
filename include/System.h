@@ -1,8 +1,13 @@
+#ifndef SYSTEM_H
+#define SYSTEM_H
+
 #include <xc.h>
 #include <stdint.h>
 
 #include "FreeRTOS.h"
 #include "task.h"
+//register types of the Pic32 libraries (Modules/), which expect them to come with System.h
+#include "Pic32Types.h"
 
 extern const char * SYS_BOOTCODES[];
 extern const char SYS_fullBar[];
@@ -21,3 +26,10 @@ void SYS_waitCP0(uint16_t length);
 
 uint32_t SYS_getCPULoadFine(TaskStatus_t * taskStats, uint32_t taskCount, uint32_t sysTime);
 const char * SYS_getTaskStateString(eTaskState state);
+
+//Pointer to the same memory that is safe to hand to the DMA (Pic32DMA). The PIC32MX has no cache, so every
+//pointer already is.
+uint32_t * SYS_makeCoherent(uint32_t * nonCoherent);
+uint32_t * SYS_makeNonCoherent(uint32_t * coherent);
+
+#endif

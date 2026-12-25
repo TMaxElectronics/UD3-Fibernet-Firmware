@@ -23,7 +23,7 @@
 
 #include "iotop.h"
 #include "string.h"
-#include "UART.h"
+#include "SerialLink.h"
 
 #define APP_NAME "iotop"
 #define APP_DESCRIPTION "shows performance stats"
@@ -48,16 +48,16 @@ static uint8_t CMD_main(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
     do{
         if(ConnectionStats){
             TERM_sendVT100Code(handle, _VT100_CURSOR_POS1, 0);
-            ttprintf("%sioTop - %d\r\nAll datarates are in bytes/s and packets/s respectively\r\n", UART_getVT100Code(_VT100_ERASE_LINE_END, 0), xTaskGetTickCount());
+            ttprintf("%sioTop - %d\r\nAll datarates are in bytes/s and packets/s respectively\r\n", TERM_getVT100Code(_VT100_ERASE_LINE_END, 0), xTaskGetTickCount());
 
-            ttprintf("%s%s%s", UART_getVT100Code(_VT100_BACKGROUND_COLOR, _VT100_WHITE), UART_getVT100Code(_VT100_ERASE_LINE_END, 0), UART_getVT100Code(_VT100_FOREGROUND_COLOR, _VT100_BLACK));
+            ttprintf("%s%s%s", TERM_getVT100Code(_VT100_BACKGROUND_COLOR, _VT100_WHITE), TERM_getVT100Code(_VT100_ERASE_LINE_END, 0), TERM_getVT100Code(_VT100_FOREGROUND_COLOR, _VT100_BLACK));
             ttprintf("Connection \r\x1b[%dCDatarate last \r\x1b[%dCDatarate avg \r\x1b[%dCPacketrate last \r\x1b[%dCPacketrate avg \r\x1b[%dCTotal packet count\r\n", 11, 30, 49, 68, 87);
-            ttprintf("%s", UART_getVT100Code(_VT100_RESET_ATTRIB, 0));
+            ttprintf("%s", TERM_getVT100Code(_VT100_RESET_ATTRIB, 0));
 
-            ttprintf("%sUDP (rx) \r\x1b[%dC%d", UART_getVT100Code(_VT100_ERASE_LINE_END, 0), 11, ConnectionStats->rxDataRateLast); 
+            ttprintf("%sUDP (rx) \r\x1b[%dC%d", TERM_getVT100Code(_VT100_ERASE_LINE_END, 0), 11, ConnectionStats->rxDataRateLast); 
             ttprintf("\r\x1b[%dC%d \r\x1b[%dC%d \r\x1b[%dC%d \r\x1b[%dC%d\r\n", 30, ConnectionStats->rxDataRateAVG, 49, ConnectionStats->rxPacketRateLast, 68, ConnectionStats->rxPacketRateAVG, 87, ConnectionStats->rxPacketsTotal);
 
-            ttprintf("%sUART (rx) \r\x1b[%dC%d", UART_getVT100Code(_VT100_ERASE_LINE_END, 0), 11, ConnectionStats->txDataRateLast); 
+            ttprintf("%sUART (rx) \r\x1b[%dC%d", TERM_getVT100Code(_VT100_ERASE_LINE_END, 0), 11, ConnectionStats->txDataRateLast); 
             ttprintf("\r\x1b[%dC%d \r\x1b[%dC%d \r\x1b[%dC%d \r\x1b[%dC%d\r\n", 30, ConnectionStats->txDataRateAVG, 49, ConnectionStats->txPacketRateLast, 68, ConnectionStats->txPacketRateAVG, 87, ConnectionStats->txPacketsTotal);
         }
         c = FIBER_termGetKey(handle, pdMS_TO_TICKS(500));

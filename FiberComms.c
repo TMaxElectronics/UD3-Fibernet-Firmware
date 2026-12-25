@@ -15,7 +15,7 @@
 #include "FreeRTOS_Sockets.h"
 #include "min.h"
 #include "LAN9250.h"
-#include "UART.h"
+#include "SerialLink.h"
 #include "min_id.h"
 #include "UD3_Wrapper.h"
 #include "TTerm.h"
@@ -80,7 +80,7 @@ void COMMS_init(){
     iotop_stat_ptr(&ConnectionStats);
     
     streamRx = xStreamBufferCreate(STREAM_SIZE,1);
-    term = TERM_createNewHandle(UART_termPrint, 0, 1, &TERM_defaultList, 0, "root");
+    term = TERM_createNewHandle(SERIAL_termPrint, 0, 1, &TERM_defaultList, 0, "root");
     TERM_handle = term;
     
     xTaskCreate(Term_task, "Term", configMINIMAL_STACK_SIZE + 500, term, tskIDLE_PRIORITY + 2, NULL);
@@ -143,10 +143,10 @@ void COMMS_udpDataHandler(void * params){
             ConnectionStats.rxPacketsTotal++;
             ConnectionStats.rxBytesLast += receivedDataLength;
 
-            if(UART_bootloader==pdFALSE){
+            if(!SERIAL_isRawMode()){
                 if(length <= MAX_PAYLOAD){
                     //the UART frees the buffer once it is sent
-                    UART_queBuffer(udpData, receivedDataLength, 1);
+                    SERIAL_queBuffer(udpData, receivedDataLength, 1);
                     LED_ethPacketReceivedHook();
                     udpData = NULL;
                 }else if(length == MIN_NON_TRANSPORT_FRAME){
@@ -154,7 +154,7 @@ void COMMS_udpDataHandler(void * params){
                     min_poll(COMMS_UDP, udpData, receivedDataLength);
                 }else{
                     //we have received an invalid min frame
-                    UART_printDebug("Invalid MIN frame received\r\n");
+                    SERIAL_printDebug("Invalid MIN frame received\r\n");
                 }
             }
         }
@@ -242,7 +242,7 @@ void min_application_handler(uint8_t min_id, uint8_t * min_payload, uint16_t len
     if(min_id == 0xff){ //frame needs to be forwarded
         if(port == COMMS_UDP){
             //we should never actually get here
-            UART_queBuffer(min_payload, len_payload, 1);
+            SERIAL_queBuffer(min_payload, len_payload, 1);
             LED_ethPacketReceivedHook();
         }else if(port == COMMS_UART){
             //we got a valid transport frame from the UD3, so we send it on to the PC
@@ -380,7 +380,7 @@ void min_tx_finished(void * port){
     struct min_context * ctx = port;
     if(ctx->tx_data_buffer == NULL) return;
     if(port == COMMS_UART){
-        UART_queBuffer(ctx->tx_data_buffer, ctx->tx_data_position, 1);
+        SERIAL_queBuffer(ctx->tx_data_buffer, ctx->tx_data_position, 1);
     }else{
         COMMS_sendDataToLastClient(ctx->tx_data_buffer, ctx->tx_data_position);
         vPortFree(ctx->tx_data_buffer);
@@ -457,7 +457,7 @@ void COMMS_eventHook(Event evt){
             break;
             
         default:
-            UART_print("unknown Event received\r\n");
+            SERIAL_print("unknown Event received\r\n");
     }
 }
 

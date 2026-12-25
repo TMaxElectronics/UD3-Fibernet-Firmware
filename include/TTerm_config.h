@@ -37,7 +37,7 @@ extern struct __TERMINAL_HANDLE__ * TERM_handle;
 #define TERM_FREE(X) vPortFree(X)
 
 /*
- * The banner is longer than one print call may be (UART_PRINT_BUFFER_SIZE), so it is printed in parts by
+ * The banner is longer than one print call may be (SERIAL_PRINT_BUFFER_SIZE), so it is printed in parts by
  * FIBER_printBanner, which returns an empty string for TTerm's own "%s" (TERM_printBootMessage).
  */
 #ifdef TERM_ENABLE_STARTUP_TEXT

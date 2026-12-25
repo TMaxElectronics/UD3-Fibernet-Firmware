@@ -10,7 +10,7 @@
 #include "semphr.h"
 #include "SPI.h"
 #include "LAN9250.h"
-#include "UART.h"
+#include "SerialLink.h"
 #include "LED.h"
 #include "FiberComms.h"
 #include "TTerm.h"
@@ -64,8 +64,8 @@ void ETH_init(){
     }
     
     //print debug information that tells us about the state of the chip
-    UART_printDebug("SFP Chip ID & Revision number: 0x%08x\r\n", ETH_readReg(LAN9250_ID_REV));
-    UART_printDebug("Phy is in %s mode\r\n", ((ETH_readPhy(LAN9250_PHY_SPECIAL_MODES) & 0x400) != 0) ? "fiber" : "copper");
+    SERIAL_printDebug("SFP Chip ID & Revision number: 0x%08x\r\n", ETH_readReg(LAN9250_ID_REV));
+    SERIAL_printDebug("Phy is in %s mode\r\n", ((ETH_readPhy(LAN9250_PHY_SPECIAL_MODES) & 0x400) != 0) ? "fiber" : "copper");
     
     //write config registers
     ETH_writeMacAddress(MAC_ADDRESS);
@@ -90,9 +90,6 @@ void ETH_init(){
     PHY_enableInterrupts(1,0,0,0,1,0,0,0);
     ETH_writePhy(LAN9250_PHY_SPECIAL_CONTROL_STATUS, 0x0040); 
     ETH_writeReg(LAN9250_LED_CTRL, 0b00000000111);
-    
-    //setup dma for receive and transmit
-    ETH_setupDMA();
     
     //create RTOS task for polling the LAN's registers
     xTaskCreate(ETH_run, "ethTask", configMINIMAL_STACK_SIZE + 125, NULL, tskIDLE_PRIORITY + 2, NULL );
@@ -205,7 +202,7 @@ static void ETH_run( void *pvParameters ){
                 //set a software breakpoint if this is a debug build, so we can explore the contents of registers and stuff
                 configASSERT(0);
                 
-                UART_printDebug("RX Error has occurred\r\n");
+                SERIAL_printDebug("RX Error has occurred\r\n");
                 intClear |= LAN9250_INTERRUPT_RX_ERROR;
             }
             if(intStatus & LAN9250_INTERRUPT_TX_ERROR){
@@ -213,7 +210,7 @@ static void ETH_run( void *pvParameters ){
                 //set a software breakpoint if this is a debug build, so we can explore the contents of registers and stuff
                 configASSERT(0);
                 
-                UART_printDebug("TX Error has occurred\r\n");
+                SERIAL_printDebug("TX Error has occurred\r\n");
                 intClear |= LAN9250_INTERRUPT_TX_ERROR;
             }
             
@@ -261,7 +258,7 @@ NetworkBufferDescriptor_t * ETH_readFrame(){
         //we have to read the data anyway, otherwise the next status word wouldn't match the data in the FIFO
         ETH_discardRXData(s.status.packetSize);
         COMMS_pushAlarm(ALARM_PRIO_CRITICAL, "LAN9250 rx buffer failed", ALARM_NO_VALUE);
-        UART_printDebug("RX buffer allocation failed!\r\n");
+        SERIAL_printDebug("RX buffer allocation failed!\r\n");
         return NULL;
     }
     
@@ -295,31 +292,6 @@ NetworkBufferDescriptor_t * ETH_readFrame(){
     ETH_CS = 1;
     
     return ret;
-}
-
-void __ISR(_DMA0_VECTOR) ETH_txDmaFinishedCallback(){
-    IFS1CLR = _IFS1_DMA0IF_MASK;
-    
-    if((DCH0INT & _DCH0INT_CHBCIF_MASK) != 0){
-        //data has been sent -> clean up stuff
-        DCH0INTCLR = 0xff;
-        
-        //because the DMA didn't read out any data there will be an overrun condition here. turning the module off and on again clears that error
-        SPI2CONCLR = _SPI2CON_ON_MASK;
-        SPI2CONSET = _SPI2CON_ON_MASK;
-        
-        //the LAN only accepts communication in entire words, so we need to read any potential padding bytes
-        uint8_t remaining = 4 - (DCH0SSIZ % 4);
-        if(remaining != 4) while(remaining--) SPI_send(ETH_spi, 0xff);
-        
-        ETH_CS = 1;
-        
-        BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-        xSemaphoreGiveFromISR(ETH_commsSem, &xHigherPriorityTaskWoken);
-        portEND_SWITCHING_ISR(xHigherPriorityTaskWoken);
-        
-        //CLEN (imagine meme man here)
-    }
 }
 
 unsigned ETH_waitForTXSpace(uint16_t length){
@@ -361,22 +333,6 @@ BaseType_t ETH_writePacket(uint8_t * data, uint16_t length){
     }
     //TODO make sure that we never return here as we might drop frames if that happens
     
-    //TODO re-implement dma in a way that actually works..., 
-    //though It isn't cpu-cycle critical at all at the moment
-    
-    /*
-    //set up the TX DMA channel to transfer [length] bytes from [data]
-    DCH0SSA = KVA_TO_PA(data);
-    DCH0SSIZ = length;
-    
-    //reset interrupt flags before enabling the interrupt again, as the DMA operation pulling data in from the LAN will leave these set
-    DCH0INTCLR = 0xff;
-    IFS1CLR = _IFS1_DMA0IF_MASK;
-    
-    //re enable the interrupt
-    IEC1SET = _IEC1_DMA0IE_MASK;
-    */
-    
     //write the two TX Commands
     ETH_writeReg(LAN9250_TX_DATA_FIFO, LAN9250_TXCMD_A_FIRST_DATA | LAN9250_TXCMD_A_LAST_DATA | length); 
     ETH_writeReg(LAN9250_TX_DATA_FIFO, ((packetCount++) << 16) | length);
@@ -402,11 +358,6 @@ BaseType_t ETH_writePacket(uint8_t * data, uint16_t length){
 
     ETH_CS = 1;
     xSemaphoreGive(ETH_commsSem);
-    
-    /*//start the DMA transfer
-    DCH0CONSET = _DCH0CON_CHEN_MASK;    
-    DCH0ECONSET = _DCH0ECON_CFORCE_MASK;
-    */
     
     return pdTRUE;
 }
@@ -513,38 +464,6 @@ uint32_t ETH_readPhy(uint8_t index){
     return ETH_readMac(LAN9250_MAC_MII_DATA);   
 }
 
-void ETH_setupDMA(){
-    //TX channel
-    DCH0CON = 0b00000001;                       //channel is off (enabled once transmission starts), no chaining, channel auto enable is off, prio 2
-    DCH0ECON = (_SPI2_TX_IRQ << 8) | 0b10000;   //transmit byte on SPI TX done
-    //DCH0SSA (source start) is to be set before each transfer
-    DCH0DSA = KVA_TO_PA(&SPI2BUF);              //write into the SPI buffer
-    
-    //DCH0SSIZ (source size) is to be set before each transfer
-    DCH0DSIZ = 1;                               // destination size - 1 byte
-    DCH0CSIZ = 1;                               // Cell size - copy one byte every time the interrupt fires
-    
-    DCH0INT = _DCH0INT_CHBCIE_MASK;             //interrupt once the transfer is completed
-    IEC1SET = _IEC1_DMA0IE_MASK;
-    IPC10bits.DMA0IP = 4;
-    IPC10bits.DMA0IS = 3;
-    
-    //RX channel
-    DCH1CON = 0b00000011;                       //channel is off (enabled once transmission starts), no chaining, channel auto enable is off, prio 1
-    DCH1ECON = (_SPI2_RX_IRQ << 8) | 0b10000;   //transmit byte on SPI TX done
-    DCH1SSA = KVA_TO_PA(&SPI2BUF);
-    //DCH1DSA (destination start) is to be set before each transfer
-    
-    DCH1SSIZ = 1;                               // source size - 1 byte
-    //DCH1DSIZ (destination size) is to be set before each transfer
-    DCH1CSIZ = 1;                               // Cell size - copy one byte every time the interrupt fires
-    
-    DCH1INT = _DCH1INT_CHBCIE_MASK; //interrupt once the transfer is completed
-    IEC1SET = _IEC1_DMA1IE_MASK;
-    IPC10bits.DMA1IP = 4;
-    IPC10bits.DMA1IS = 3;
-}
-
 //Only register mapping functions after this point
 
 void PHY_enableInterrupts(unsigned linkUp, unsigned energyOn, unsigned autoNegotiation, unsigned remoteFault, unsigned linkDown, unsigned autoNegotiationAck, unsigned parallelDetectionFault, unsigned autoNegotioationPageReceived){
@@ -643,7 +562,7 @@ void ETH_setInterruptConfiguration(uint8_t deAssertTime, unsigned enableInterrup
 void ETH_setAutoFlowcontrol(uint8_t fcRisingThreshold, uint8_t fcFallingThreshold, unsigned fcAnyFrame){
     uint32_t writeVal = (fcRisingThreshold << 16) | (fcFallingThreshold << 8) | (4 << 4) | fcAnyFrame;
     ETH_writeReg(LAN9250_AFC_CFG, writeVal);
-    UART_printDebug("\r\nAFC_CFG written: 0x%08x => 0x%08x\r\n", writeVal, ETH_readReg(LAN9250_AFC_CFG));
+    SERIAL_printDebug("\r\nAFC_CFG written: 0x%08x => 0x%08x\r\n", writeVal, ETH_readReg(LAN9250_AFC_CFG));
 }
 
 void ETH_setHWConf(uint8_t txFifoSizeKB){
@@ -654,11 +573,11 @@ void ETH_setHWConf(uint8_t txFifoSizeKB){
 void ETH_writeMacAddress(uint8_t * macAddr){
     uint32_t addrL = macAddr[0] | (macAddr[1] << 8) | (macAddr[2] << 16) | (macAddr[3] << 24);
     uint32_t addrH = macAddr[4] | (macAddr[5] << 8);
-    UART_printDebug("mac address is %08x       ", addrH);
+    SERIAL_printDebug("mac address is %08x       ", addrH);
     ETH_writeMac(LAN9250_MAC_ADDR_H, addrH);
     ETH_writeMac(LAN9250_MAC_ADDR_L, addrL);
-    UART_printDebug("Mac Address high=0x%04x    ", ETH_readMac(LAN9250_MAC_ADDR_H));
-    UART_printDebug("Mac Address low=0x%08x\r\n", ETH_readMac(LAN9250_MAC_ADDR_L));
+    SERIAL_printDebug("Mac Address high=0x%04x    ", ETH_readMac(LAN9250_MAC_ADDR_H));
+    SERIAL_printDebug("Mac Address low=0x%08x\r\n", ETH_readMac(LAN9250_MAC_ADDR_L));
 }
 
 //TODO clean up the following functions
@@ -666,18 +585,18 @@ void ETH_writeMacAddress(uint8_t * macAddr){
 void ETH_dumpRX(){
     if(!xSemaphoreTake(ETH_commsSem, 100)) return;
     uint32_t info = ETH_readReg(LAN9250_RX_FIFO_INF);
-    if(info != 0) UART_printDebug("RX info=0x%08x\r\n", info);
-    UART_printDebug("TX info=0x%08x\r\n", ETH_readReg(LAN9250_TX_FIFO_INF));
+    if(info != 0) SERIAL_printDebug("RX info=0x%08x\r\n", info);
+    SERIAL_printDebug("TX info=0x%08x\r\n", ETH_readReg(LAN9250_TX_FIFO_INF));
     xSemaphoreGive(ETH_commsSem);
 }
 
 void ETH_dumpTX(){
     uint16_t count = ETH_getTXStatusCount();
-    //UART_printDebug("TX info=0x%08x (%d available)\r\n", ETH_readReg(LAN9250_TX_FIFO_INF), count);
+    //SERIAL_printDebug("TX info=0x%08x (%d available)\r\n", ETH_readReg(LAN9250_TX_FIFO_INF), count);
     ETH_readReg(LAN9250_TX_FIFO_INF);
     if(count < 0xfff){
         for(;count > 0; count --){
-            //UART_printDebug("\t next status: 0x%08x\r\n", ETH_readReg(LAN9250_TX_STAT_FIFO));
+            //SERIAL_printDebug("\t next status: 0x%08x\r\n", ETH_readReg(LAN9250_TX_STAT_FIFO));
             ETH_readReg(LAN9250_TX_STAT_FIFO);
         }
     }

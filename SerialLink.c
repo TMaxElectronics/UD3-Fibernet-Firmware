@@ -1,0 +1,254 @@
+/*
+ * The serial link to the UD3 (UART 2), on top of the Pic32Uart and Pic32DMA libraries. See SerialLink.h
+ */
+
+#include <stdio.h>
+#include <xc.h>
+#include <string.h>
+#include <stdarg.h>
+
+#include "FreeRTOSConfig.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include "queue.h"
+#include "UART.h"
+#include "UARTconfig.h"
+#include "DMAutils.h"
+#include "SerialLink.h"
+#include "LED.h"
+#include "FiberComms.h"
+#include "min.h"
+#include "min_id.h"
+
+//the UART module the UD3 is connected to and the PPS output code of its TX pin
+#define SERIAL_UART_MODULE 2
+#define SERIAL_PPS_U2TX 0b0010
+
+//number of buffers that can wait to be sent
+#define SERIAL_SENDQUEUE_LENGTH 35
+
+//how long a buffer may wait for the transmitter to become free
+#define SERIAL_SEND_TIMEOUT pdMS_TO_TICKS(1000)
+
+//received bytes are handed to MIN in chunks of this size
+#define SERIAL_RX_CHUNK_SIZE 32
+
+//longest text a single print call can produce, longer output is cut off
+#define SERIAL_PRINT_BUFFER_SIZE 512
+
+typedef struct{
+    uint16_t dataLength;
+    unsigned freeAfterSend;
+    uint8_t * data;
+} SerialSendQueueElement_t;
+
+static volatile unsigned SERIAL_rawMode = 0;
+
+static UartHandle_t * SERIAL_uart;
+static QueueHandle_t SERIAL_sendQueue;
+
+static void SERIAL_sendTask(void *pvParameters);
+static void SERIAL_receiveTask(void *pvParameters);
+
+void SERIAL_init(uint32_t baud, volatile uint32_t* TXPinReg, uint8_t RXPinReg){
+    //8 data bits, no parity, no flow control. The library switches the module on, receiver and transmitter stay off
+    SERIAL_uart = UART_init(SERIAL_UART_MODULE, baud);
+    configASSERT(SERIAL_uart != NULL);
+
+    //the library doesn't initialise these fields of its handle (its memory is not zeroed), and whatever is in them
+    //would be written into the interrupt enable bits of the UART
+    SERIAL_uart->internalIrqs = 0;
+    SERIAL_uart->externalIrqs = 0;
+    UART_setIRQsEnabled(SERIAL_uart, 0);
+
+    //The UART's own interrupt vector stays at priority 0, so it never fires: overrun and framing errors are polled
+    //in the receive task as before. (The library enables the error interrupt for its receive ring buffer.)
+    UART_setInterruptPriority(SERIAL_uart, 0, 0);
+
+    //set PPS to the selected pins
+    U2RXR = RXPinReg;
+    *TXPinReg = SERIAL_PPS_U2TX;
+
+    //receive: a DMA channel writes every received byte into a ring buffer (UART_BUFFERSIZE)
+    //transmit: a DMA channel feeds the UART from the buffer given to UART_sendBuffer
+    UART_setInternalRWEnabled(SERIAL_uart, 1, 1);
+    configASSERT(UART_isRxDMAEnabled(SERIAL_uart) && UART_isTxDMAEnabled(SERIAL_uart));
+
+    //don't restart the receive channel by itself after a DMA error (the library leaves this uninitialised)
+    SERIAL_uart->rxDMAHandle->restartOnError = 0;
+
+    //The library also allocates a buffer of UART_BUFFERSIZE for its UART_printf, which is not used here (text
+    //goes out in MIN frames). RAM is tight, so give it back. UART_printf must not be called on this handle.
+    UART_FREE(SERIAL_uart->txBuffer);
+    SERIAL_uart->txBuffer = NULL;
+
+    //contains pointers to the buffers to be sent
+    SERIAL_sendQueue = xQueueCreate(SERIAL_SENDQUEUE_LENGTH, sizeof(SerialSendQueueElement_t*));
+
+    //Serial Send / Receive Tasks
+    xTaskCreate(SERIAL_sendTask, "SSendTsk", configMINIMAL_STACK_SIZE + 50, NULL, tskIDLE_PRIORITY + 4, NULL);
+    xTaskCreate(SERIAL_receiveTask, "SRecvTsk", configMINIMAL_STACK_SIZE + 175, NULL, tskIDLE_PRIORITY + 2, NULL);
+
+    //switch on receiver and transmitter (the receive DMA has to run before this point to avoid an overflow in the
+    //time that we initialize other stuff)
+    UART_setTxEnabled(SERIAL_uart, 1);
+    UART_setRxEnabled(SERIAL_uart, 1);
+}
+
+static void SERIAL_sendTask(void *pvParameters){
+    SerialSendQueueElement_t * toSendData;
+    while(1){
+        //get the pointer to the element to be sent
+        if(xQueueReceive(SERIAL_sendQueue, &toSendData, 1000)){
+            //if this is NULL, then something went wrong, discard this buffer position
+            if(toSendData != NULL){
+                if(toSendData->dataLength > 0){
+                    //blocks until the DMA has moved the whole buffer into the UART
+                    if(UART_sendBuffer(SERIAL_uart, (char *) toSendData->data, toSendData->dataLength, SERIAL_SEND_TIMEOUT, 0) != toSendData->dataLength){
+                        SERIAL_sendStringImmediate("\r\nUART TX DMA timeout!\r\n", 1);
+                    }
+                }
+
+                //if the buffer we were transmitting expects to be freed do so
+                if(toSendData->freeAfterSend && toSendData->data != NULL) vPortFree(toSendData->data);
+
+                //free the queue element itself
+                vPortFree(toSendData);
+            }
+        }
+    }
+}
+
+static void SERIAL_receiveTask(void *pvParameters){
+    uint8_t chunk[SERIAL_RX_CHUNK_SIZE];
+
+    while(1){
+        //hand everything the DMA has received since the last pass to MIN (unless the bootloader reads the link)
+        while(!SERIAL_rawMode){
+            uint32_t count = DMA_RB_read(SERIAL_uart->rxDMAHandle, chunk, sizeof(chunk));
+            if(count == 0) break;
+            min_poll(COMMS_UART, chunk, count);
+        }
+
+        if(UART_isOERR(SERIAL_uart)){
+            //an overrun error has occurred. some bytes will have been lost at this point, which MIN will have to deal with
+            UART_clearOERR(SERIAL_uart);
+            LED_errorFlashHook();
+        }
+
+        if(UART_isFERR(SERIAL_uart)){
+            //a framing error has occurred, this means that the baud rate is probably set wrong
+            UART_clearFERR(SERIAL_uart);
+            LED_errorFlashHook();
+        }
+        vTaskDelay(1);
+    }
+}
+
+//throws away everything received so far
+static void SERIAL_flush(){
+    uint8_t trash[SERIAL_RX_CHUNK_SIZE];
+    while(DMA_RB_read(SERIAL_uart->rxDMAHandle, trash, sizeof(trash)) != 0);
+}
+
+void SERIAL_enterRawMode(){
+    SERIAL_rawMode = 1;
+    SERIAL_flush();
+}
+
+void SERIAL_leaveRawMode(){
+    SERIAL_flush();
+    SERIAL_rawMode = 0;
+}
+
+unsigned SERIAL_isRawMode(){
+    return SERIAL_rawMode;
+}
+
+uint32_t SERIAL_rawRead(uint8_t * dst, uint32_t length){
+    return DMA_RB_read(SERIAL_uart->rxDMAHandle, dst, length);
+}
+
+//sends a string directly to the output buffer, in case there is some dramatic error
+//no semaphore is used here as this will only be called from a context where an error prevents it from being released (tx error, _general_exception_handler, vAssert, etc.)
+void SERIAL_sendStringImmediate(char * data, unsigned newLine){
+    UART_sendString(SERIAL_uart, data);
+    if(newLine) UART_sendString(SERIAL_uart, "\r\n");
+}
+
+//format the text and send it to the debug min ID, split into as many frames as needed
+static uint32_t SERIAL_vprintDebugFrames(const char * format, va_list arg){
+    char * buff = pvPortMalloc(SERIAL_PRINT_BUFFER_SIZE);
+    if(buff == NULL) return 0;
+
+    int length = vsnprintf(buff, SERIAL_PRINT_BUFFER_SIZE, format, arg);
+    if(length < 0) length = 0;
+    if(length >= SERIAL_PRINT_BUFFER_SIZE) length = SERIAL_PRINT_BUFFER_SIZE - 1;
+
+    uint32_t sent = 0;
+    while(sent < length){
+        uint32_t chunk = length - sent;
+        if(chunk > MAX_PAYLOAD) chunk = MAX_PAYLOAD;
+        min_send_frame(COMMS_UART, MIN_ID_DEBUG, (uint8_t *) &buff[sent], chunk);
+        sent += chunk;
+    }
+
+    vPortFree(buff);
+    return length;
+}
+
+uint32_t SERIAL_printDebug(char * format, ...){
+#ifdef SERIAL_ALLOW_DEBUG
+    va_list arg;
+    va_start (arg, format);
+    uint32_t length = SERIAL_vprintDebugFrames(format, arg);
+    va_end (arg);
+    return length;
+#else
+    return 0;
+#endif
+}
+
+uint32_t SERIAL_print(char * format, ...){
+    va_list arg;
+    va_start (arg, format);
+    uint32_t length = SERIAL_vprintDebugFrames(format, arg);
+    va_end (arg);
+    return length;
+}
+
+uint32_t SERIAL_termPrint(void * port, char * format, ...){
+    va_list arg;
+    va_start (arg, format);
+    uint32_t length = SERIAL_vprintDebugFrames(format, arg);
+    va_end (arg);
+    return length;
+}
+
+void SERIAL_queBuffer(uint8_t * data, uint32_t length, unsigned freeAfterSend){
+    SerialSendQueueElement_t * toSendData = pvPortMalloc(sizeof(SerialSendQueueElement_t));
+    if(toSendData == NULL){
+        if(freeAfterSend) vPortFree(data);
+        return;
+    }
+    toSendData->dataLength = length;
+    toSendData->data = data;
+    toSendData->freeAfterSend = freeAfterSend;
+    if(!xQueueSend(SERIAL_sendQueue, &toSendData, 10)){ //queue buffer to be sent out via UART. If we can't enqueue it we have to free it
+        if(freeAfterSend) vPortFree(toSendData->data);
+        vPortFree(toSendData);
+    }
+}
+
+uint32_t SERIAL_queEmpty(){
+    return uxQueueMessagesWaiting(SERIAL_sendQueue) ? pdFALSE : pdTRUE;
+}
+
+void SERIAL_setBaud(uint32_t newBaud){
+    if(newBaud == 0) return;
+    UART_setBaud(SERIAL_uart, newBaud);
+}
+
+uint32_t SERIAL_getBaud(){
+    return UART_getBaud(SERIAL_uart);
+}

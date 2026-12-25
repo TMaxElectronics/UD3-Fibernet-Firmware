@@ -4,3 +4,9 @@
 [submodule "Modules/utilH"]
 	path = Modules/utilH
 	url = https://github.com/TMaxElectronics/utilH.git
+[submodule "Modules/Pic32DMA"]
+	path = Modules/Pic32DMA
+	url = https://github.com/TMaxElectronics/Pic32DMA.git
+[submodule "Modules/Pic32Uart"]
+	path = Modules/Pic32Uart
+	url = https://github.com/TMaxElectronics/Pic32Uart.git

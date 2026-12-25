@@ -15,7 +15,7 @@
 #include "TTerm.h"
 #include "Boot.h"
 #include "THex.h"
-#include "UART.h"
+#include "SerialLink.h"
 #include "FTP.h"
 #include "cybtldr_parse.h"
 #include "cybtldr_command.h"
@@ -95,8 +95,7 @@ BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult){
     vTaskDelay(pdMS_TO_TICKS(3000));
     
     //from now on the UART carries the raw bootloader protocol
-    UART_bootloader = pdTRUE;
-    UART_flush();
+    SERIAL_enterRawMode();
     
     if(f_gets(buffer, BUFFER_SIZE, fp) != 0){
         lineLen = strlen(buffer);
@@ -158,8 +157,7 @@ BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult){
     vPortFree(rowData);
     f_close(fp);
     f_close(log);
-    UART_flush();
-    UART_bootloader = pdFALSE;
+    SERIAL_leaveRawMode();
     
     if(flashResult != NULL) *flashResult = err;
     return BOOT_RESULT_DONE;

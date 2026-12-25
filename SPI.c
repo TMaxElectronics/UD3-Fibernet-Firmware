@@ -1,5 +1,5 @@
 #include "SPI.h"
-#include "UART.h"
+#include "SerialLink.h"
 #include "FreeRTOS.h"
 #include "FreeRTOSConfig.h"
 #include "portable.h"
@@ -98,7 +98,7 @@ void SPI_init(SPI_HANDLE * handle, volatile uint32_t* SDOPin, uint8_t SDIPin, ui
 uint8_t SPI_send(SPI_HANDLE * handle, uint8_t data){
     SPIBUF = data;
 
-    while(SPISTAT & _SPI2STAT_SPIBUSY_MASK);// UART_print("return 0x%08x\r\n", SPISTAT);
+    while(SPISTAT & _SPI2STAT_SPIBUSY_MASK);// SERIAL_print("return 0x%08x\r\n", SPISTAT);
     uint8_t ret = SPIBUF;
     return ret;
 }

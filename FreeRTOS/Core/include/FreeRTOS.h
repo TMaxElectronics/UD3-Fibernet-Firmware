@@ -32,7 +32,7 @@
  */
 #include <stddef.h>
 
-#include "UART.h"
+#include "SerialLink.h"
 
 /*
  * If stdint.h cannot be located then:

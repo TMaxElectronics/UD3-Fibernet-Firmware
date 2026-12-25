@@ -7,7 +7,7 @@
 * It contains function prototypes and constants for the users' convenience. 
 ********************************************************************************/
 
-#include "UART.h"
+#include "SerialLink.h"
 #include <stdint.h>
 #include "cybtldr_utils.h"
 

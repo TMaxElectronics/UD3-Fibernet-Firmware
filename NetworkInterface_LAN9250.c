@@ -9,7 +9,7 @@
 #include "NetworkBufferManagement.h"
 
 #include "LAN9250.h"
-#include "UART.h"
+#include "SerialLink.h"
 #include "LED.h"
 #include "include/FiberComms.h"
 
@@ -38,12 +38,12 @@ void vNetworkInterfaceAllocateRAMToBuffers( NetworkBufferDescriptor_t pxNetworkB
 /* "xGetPhyLinkStatus" is provided by the network driver. */
 /* coverity[misra_c_2012_rule_8_6_violation] */
 BaseType_t xGetPhyLinkStatus( void ){
-    //UART_print("checked link\r\n");
+    //SERIAL_print("checked link\r\n");
     return ETH_CheckLinkUp() ? pdTRUE : pdFALSE;
 }
 
 void vLoggingPrintf( const char *pcFormatString, ... ){
-    UART_printDebug((char*)pcFormatString);
+    SERIAL_printDebug((char*)pcFormatString);
 }
 
 void vApplicationIPNetworkEventHook( eIPCallbackEvent_t eNetworkEvent ){

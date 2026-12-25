@@ -206,7 +206,6 @@ void ETH_dumpConfig();
 void ETH_reset();
 NetworkBufferDescriptor_t * ETH_readFrame();
 BaseType_t ETH_writePacket(uint8_t * data, uint16_t length);
-void ETH_setupDMA();
 uint16_t ETH_getTXStatusCount();
 void ETH_dumpTX();
 void ETH_dumpRX();

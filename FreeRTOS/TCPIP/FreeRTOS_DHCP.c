@@ -31,7 +31,7 @@
 #include "task.h"
 #include "semphr.h"
 
-#include "UART.h"
+#include "SerialLink.h"
 
 /* FreeRTOS+TCP includes. */
 #include "FreeRTOS_IP.h"

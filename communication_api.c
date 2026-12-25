@@ -10,7 +10,7 @@
 
 #include "communication_api.h"
 #include <xc.h>
-#include "UART.h"
+#include "SerialLink.h"
 #include "FreeRTOS.h"
 #include "task.h"
 
@@ -78,7 +78,7 @@ int CloseConnection(void)
 *******************************************************************************/
 int WriteData(uint8_t* wrData, int byteCnt)
 {
-    UART_queBuffer(wrData, byteCnt, 0);
+    SERIAL_queBuffer(wrData, byteCnt, 0);
 	return(CYRET_SUCCESS);
 }
 
@@ -104,13 +104,10 @@ int ReadData(uint8_t* rdData, int byteCnt)
     int bytesRead=0;
     uint32_t timeout = 400;
     while(bytesRead < byteCnt && timeout){
-        while(lastScanPosition != DCH3DPTR){
-            *rdData = UART_rxBuffer[lastScanPosition];
-            rdData++;
-            bytesRead++;
-            if(++lastScanPosition >= DCH3DSIZ) lastScanPosition = 0;
-            if(bytesRead == byteCnt) break;
-        }
+        //take what has arrived so far
+        uint32_t count = SERIAL_rawRead(rdData, byteCnt - bytesRead);
+        rdData += count;
+        bytesRead += count;
         timeout--;
         if(!timeout) return(CYRET_ERR_COMM_MASK);
         vTaskDelay(1);

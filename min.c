@@ -7,7 +7,7 @@
 #include "min.h"
 #include "FiberComms.h"
 #include "include/FreeRTOSConfig.h"
-#include "include/UART.h"
+#include "SerialLink.h"
 #include "FreeRTOS/Core/include/portable.h"
 #include "include/LAN9250.h"
 

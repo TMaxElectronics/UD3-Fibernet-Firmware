@@ -7,7 +7,7 @@
 #include "FS.h"
 #include "diskio.h"
 #include "ff.h"
-#include "UART.h"
+#include "SerialLink.h"
 
 //#define DEBUG
 
@@ -39,7 +39,7 @@ void FS_task(void * params){
         if(SDState && !SDintialized){
             if(disk_initialize(0) == 0){
                 SDintialized = 1;
-                //UART_print("sd initialized\r\n");
+                //SERIAL_print("sd initialized\r\n");
                 f_mount(fso, "", 0);
                 f_chdir("/");
                 
@@ -54,7 +54,7 @@ void FS_task(void * params){
                 }
                 
             }else{
-                //UART_print("sd no initialized\r\n");
+                //SERIAL_print("sd no initialized\r\n");
             }
         }
         
@@ -122,7 +122,7 @@ char * FS_newCWD(char * oldPath, char * newPath){
     
     if(*pathParts[0] != 0){  //the first position is a valid name -> append to current path
         #ifdef DEBUG
-        UART_print("copied old path (appending)\r\n");
+        SERIAL_print("copied old path (appending)\r\n");
         #endif
         strncpy(temp, oldPath, FS_PATH_BUFFER_SIZE - 1);
         temp[FS_PATH_BUFFER_SIZE - 1] = 0;
@@ -135,21 +135,21 @@ char * FS_newCWD(char * oldPath, char * newPath){
     for(; currPart < count; currPart++){
         if(*pathParts[currPart] == 0){
             #ifdef DEBUG
-            UART_print("skipped empty part %d\r\n", currPart);
+            SERIAL_print("skipped empty part %d\r\n", currPart);
             #endif
         }else if(strcmp(pathParts[currPart], "..") == 0){
             FS_dirUp(temp);
             #ifdef DEBUG
-            UART_print("Part %d: \"%s\" (go back one)\r\n", currPart, pathParts[currPart]);
+            SERIAL_print("Part %d: \"%s\" (go back one)\r\n", currPart, pathParts[currPart]);
             #endif
         }else if(strcmp(pathParts[currPart], ".") == 0){
             #ifdef DEBUG
-            UART_print("Part %d: \"%s\" (skipped)\r\n", currPart, pathParts[currPart]);
+            SERIAL_print("Part %d: \"%s\" (skipped)\r\n", currPart, pathParts[currPart]);
             #endif
         }else{
             if(!FS_appendPathPart(temp, pathParts[currPart])) break;
             #ifdef DEBUG
-            UART_print("Part %d: \"%s\" (appended)\r\n", currPart, pathParts[currPart]);
+            SERIAL_print("Part %d: \"%s\" (appended)\r\n", currPart, pathParts[currPart]);
             #endif
         }
     }
@@ -157,7 +157,7 @@ char * FS_newCWD(char * oldPath, char * newPath){
     char * ret = pvPortMalloc(strlen(temp) + 1);
     if(ret != NULL) strcpy(ret, temp);
     #ifdef DEBUG
-    if(ret != NULL) UART_print("newPath = \"%s\"\r\n", ret);
+    if(ret != NULL) SERIAL_print("newPath = \"%s\"\r\n", ret);
     #endif
     
     vPortFree(temp);

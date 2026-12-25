@@ -77,7 +77,10 @@
       <itemPath>include/LAN9250.h</itemPath>
       <itemPath>include/NetworkInterface.h</itemPath>
       <itemPath>include/SPI.h</itemPath>
-      <itemPath>include/UART.h</itemPath>
+      <itemPath>include/SerialLink.h</itemPath>
+      <itemPath>include/UARTconfig.h</itemPath>
+      <itemPath>include/DMAconfig.h</itemPath>
+      <itemPath>include/Pic32Types.h</itemPath>
       <itemPath>include/FiberComms.h</itemPath>
       <itemPath>include/min.h</itemPath>
       <itemPath>include/LED.h</itemPath>
@@ -157,12 +160,17 @@
         <itemPath>Modules/TTerm/Core/TTerm_cwd.c</itemPath>
         <itemPath>apps/top.c</itemPath>
         <itemPath>ModulesGlue/utilH_build.c</itemPath>
+        <itemPath>Modules/Pic32DMA/DMA.c</itemPath>
+        <itemPath>Modules/Pic32DMA/DMAutils.c</itemPath>
+        <itemPath>Modules/Pic32Uart/UART.c</itemPath>
+        <itemPath>Modules/Pic32Uart/UartConfig.c</itemPath>
+        <itemPath>Modules/Pic32Uart/printf.c</itemPath>
       </logicalFolder>
       <itemPath>ConfigPerformance.c</itemPath>
       <itemPath>LAN9250.c</itemPath>
       <itemPath>NetworkInterface_LAN9250.c</itemPath>
       <itemPath>SPI.c</itemPath>
-      <itemPath>UART.c</itemPath>
+      <itemPath>SerialLink.c</itemPath>
       <itemPath>main.c</itemPath>
       <itemPath>LED.c</itemPath>
       <itemPath>FiberComms.c</itemPath>
@@ -263,7 +271,7 @@
         <property key="use-cci" value="false"/>
         <property key="use-iar" value="false"/>
         <property key="use-indirect-calls" value="false"/>
-        <appendMe value="-I ./include -I ./FreeRTOS/Core/include -I ./FreeRTOS/ -I ./FreeRTOS/TCPIP/include -I ./FatFs -I ./FatFs/include -I ./THex/include -I ./FreeRTOS/Core/portable/MPLAB/PIC32MX -I ./FreeRTOS/TCPIP/portable/Compiler/GCC -I ./Modules/TTerm/Core/include -I ./Modules/TTerm/apps/include -I ./Modules/utilH/include -include ./include/xc32_compat.h"/>
+        <appendMe value="-I ./include -I ./FreeRTOS/Core/include -I ./FreeRTOS/ -I ./FreeRTOS/TCPIP/include -I ./FatFs -I ./FatFs/include -I ./THex/include -I ./FreeRTOS/Core/portable/MPLAB/PIC32MX -I ./FreeRTOS/TCPIP/portable/Compiler/GCC -I ./Modules/TTerm/Core/include -I ./Modules/TTerm/apps/include -I ./Modules/utilH/include -I ./Modules/Pic32DMA/include -I ./Modules/Pic32Uart/include -include ./include/xc32_compat.h"/>
       </C32>
       <C32-AR>
         <property key="additional-options-chop-files" value="false"/>

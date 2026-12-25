@@ -23,7 +23,7 @@
 #include "FTP.h"
 #include "System.h"
 #include "THex/include/THex.h"
-#include "include/UART.h"
+#include "SerialLink.h"
 #include "ini.h"
 #include "LED.h"
 #include "ConfigPerformance.h"
@@ -157,7 +157,7 @@ static int handler(void* user, const char* section, const char* name, const char
         storeIP(DNSIP, value);
     } else if (MATCH("com", "baudrate")) {
         int baud = atoi(value);
-        if(baud > 0) UART_setBaud(baud);
+        if(baud > 0) SERIAL_setBaud(baud);
     } 
 
 
@@ -278,7 +278,7 @@ static void prvSetupHardware(){
     T2CON = 0b1000000001111000;
     T3CON = 0b1000000001111000;
     
-    UART_init(460800, &RPA3R, 0b0001);
+    SERIAL_init(460800, &RPA3R, 0b0001);
 
     LED_init();
 }

@@ -19,6 +19,14 @@ void SYS_waitCP0(uint16_t length){
 }
 
 
+uint32_t * SYS_makeCoherent(uint32_t * nonCoherent){
+    return nonCoherent;
+}
+
+uint32_t * SYS_makeNonCoherent(uint32_t * coherent){
+    return coherent;
+}
+
 uint32_t SYS_getCPULoadFine(TaskStatus_t * taskStats, uint32_t taskCount, uint32_t sysTime){
     uint32_t currTask = 0;
     volatile TaskStatus_t * ct = &taskStats[0];

@@ -22,7 +22,7 @@
 #include "startup.h"
 #include "Boot.h"
 #include "TTerm_cwd.h"
-#include "stream_buffer.h"
+#include "FiberTerm.h"
 #include "semphr.h"
 #include "task.h"
 #include "apps/iotop.h"
@@ -35,13 +35,8 @@ struct freertos_sockaddr lastClient;
 static uint32_t clientLength = sizeof(lastClient);
 static volatile unsigned haveClient = pdFALSE;     //set once a host has sent us anything, until then lastClient is invalid
 static Socket_t dataSocket = NULL;
-static TERMINAL_HANDLE * term;
-//the same, for libraries (TTerm_config.h)
-TERMINAL_HANDLE * TERM_handle = NULL;
 static uint8_t dhcpEnable = pdTRUE;
 ConnStats ConnectionStats;
-
-StreamBufferHandle_t streamRx;
 
 //one mutex per MIN context, see min_tx_lock()
 static SemaphoreHandle_t udpTxMutex;
@@ -51,8 +46,6 @@ static SemaphoreHandle_t uartTxMutex;
 #define MIN_FRAME_MIN_LENGTH 10
 //offset of the length byte in a transport frame (3 header bytes, id, 4 byte sequence number)
 #define MIN_TRANSPORT_LENGTH_OFFSET 8
-
-void Term_task(void *pvParameters);
 
 
 
@@ -77,11 +70,7 @@ void COMMS_init(){
     
     iotop_stat_ptr(&ConnectionStats);
     
-    streamRx = xStreamBufferCreate(COMMS_TERM_STREAM_SIZE,1);
-    term = TERM_createNewHandle(SERIAL_termPrint, 0, 1, &TERM_defaultList, 0, "root");
-    TERM_handle = term;
-    
-    xTaskCreate(Term_task, APP_TASK_TERM_NAME, APP_TASK_TERM_STACK, term, APP_TASK_TERM_PRIO, NULL);
+    FIBER_termInit();
 }
 
 void COMMS_statsHandler(void * params){
@@ -250,7 +239,7 @@ void min_application_handler(uint8_t min_id, uint8_t * min_payload, uint16_t len
         
         switch(min_id){
             case MIN_ID_DEBUG:
-                xStreamBufferSend(streamRx, min_payload, len_payload,2);
+                FIBER_termFeed(min_payload, len_payload);
                 break;
             default:
                 if(port == COMMS_UDP){
@@ -260,76 +249,6 @@ void min_application_handler(uint8_t min_id, uint8_t * min_payload, uint16_t len
                 }
         }
     }
-}
-
-void Term_task(void *pvParameters){
-    TERMINAL_HANDLE * termPtr = pvParameters;
-    uint8_t c;
-    while(1){
-        xStreamBufferReceive(streamRx, &c,sizeof(c), portMAX_DELAY);
-        TERM_processBuffer(&c, sizeof(c), termPtr);
-    }
-}
-
-//Commands run inline in Term_task (TERM_startTaskPerCommand is off), so while one runs nothing else reads
-//streamRx: an interactive command (top, iotop, tte) reads its keys here. Escape sequences are decoded into
-//TTerm's key codes (_VT100_CURSOR_UP etc.), as TTerm does for its own input. Returns 0 after the timeout.
-//Other terminals (the FTP server) have no key input: they get CTRL_C at once, so a live view draws once and ends.
-static int16_t FIBER_termGetByte(TickType_t timeout){
-    uint8_t c;
-    return xStreamBufferReceive(streamRx, &c, 1, timeout) == 1 ? c : -1;
-}
-
-uint16_t FIBER_termGetKey(TERMINAL_HANDLE * handle, TickType_t timeout){
-    if(handle != TERM_handle) return CTRL_C;
-    int16_t c = FIBER_termGetByte(timeout);
-    if(c < 0) return 0;
-    if(c != 0x1b) return c;
-
-    //the rest of a sequence follows right away; a lone ESC is returned as such
-    c = FIBER_termGetByte(pdMS_TO_TICKS(20));
-    if(c < 0) return 0x1b;
-    if(c == 'O'){
-        c = FIBER_termGetByte(pdMS_TO_TICKS(20));
-        if(c == 'H') return _VT100_KEY_POS1;
-        if(c == 'F') return _VT100_KEY_END;
-        return _VT100_INVALID;
-    }
-    if(c != '[') return _VT100_INVALID;
-
-    uint8_t num = 0;
-    uint8_t len = 0;
-    while(len++ < 8){
-        c = FIBER_termGetByte(pdMS_TO_TICKS(20));
-        if(c < 0) return _VT100_INVALID;
-        if(c >= '0' && c <= '9'){
-            if(num == 0) num = c;
-            continue;
-        }
-        if(c == ';') continue;
-        switch(c){
-            case 'A': return _VT100_CURSOR_UP;
-            case 'B': return _VT100_CURSOR_DOWN;
-            case 'C': return _VT100_CURSOR_FORWARD;
-            case 'D': return _VT100_CURSOR_BACK;
-            case 'H': return _VT100_KEY_POS1;
-            case 'F': return _VT100_KEY_END;
-            case 'Z': return _VT100_BACKWARDS_TAB;
-            case '~':
-                switch(num){
-                    case '1': case '7': return _VT100_KEY_POS1;
-                    case '2': return _VT100_KEY_INS;
-                    case '3': return _VT100_KEY_DEL;
-                    case '4': case '8': return _VT100_KEY_END;
-                    case '5': return _VT100_KEY_PAGE_UP;
-                    case '6': return _VT100_KEY_PAGE_DOWN;
-                }
-                return _VT100_INVALID;
-            default:
-                return _VT100_INVALID;
-        }
-    }
-    return _VT100_INVALID;
 }
 
 uint32_t min_time_ms(){
@@ -401,20 +320,20 @@ void COMMS_eventHook(Event evt){
     switch(evt){
         case ETH_INIT_FAIL:
             COMMS_pushAlarm(ALARM_PRIO_CRITICAL, "Fibernet initialization failed: LAN9250 could not be initialized, retrying", ALARM_NO_VALUE);
-            TERM_printDebug(term, "LAN9250 initialization failed!\r\n");
+            TERM_printDebug(TERM_handle, "LAN9250 initialization failed!\r\n");
             break;
             
         case ETH_INIT_DONE:
             COMMS_pushAlarm(ALARM_PRIO_INFO, "LAN9250 initialization complete", ALARM_NO_VALUE);
-            TERM_printDebug(term, "LAN9250 initialized\r\n");
+            TERM_printDebug(TERM_handle, "LAN9250 initialized\r\n");
             break;
             
         case ETH_LINK_UP:
-            TERM_printDebug(term, "link up\r\n");
+            TERM_printDebug(TERM_handle, "link up\r\n");
             break;
             
         case ETH_LINK_DOWN:
-            TERM_printDebug(term, "link down\r\n");
+            TERM_printDebug(TERM_handle, "link down\r\n");
             break;
             
         case ETH_DHCP_SUCCESS:
@@ -429,29 +348,29 @@ void COMMS_eventHook(Event evt){
             }
             snprintf(buffer,sizeof(buffer),"%s Successful (IP=%s)",string, cBuffer);
             COMMS_pushAlarm(ALARM_PRIO_INFO, buffer, ALARM_NO_VALUE);
-            TERM_printDebug(term, "%s Successful (IP=%s)\r\n",string, cBuffer);
+            TERM_printDebug(TERM_handle, "%s Successful (IP=%s)\r\n",string, cBuffer);
             break;
             
         case ETH_DHCP_FAIL:
             FreeRTOS_GetAddressConfiguration( &ulIPAddress, &ulNetMask, &ulGatewayAddress, &ulDNSServerAddress );
             FreeRTOS_inet_ntoa( ulIPAddress, cBuffer );
-            TERM_printDebug(term, "DHCP Failed - reverted to defaults (IP=%s)\r\n", cBuffer);
+            TERM_printDebug(TERM_handle, "DHCP Failed - reverted to defaults (IP=%s)\r\n", cBuffer);
             break;
             
         case FS_CARD_CONNECTED:
-            TERM_printDebug(term, "SD card connected\r\n");
+            TERM_printDebug(TERM_handle, "SD card connected\r\n");
             break;
             
         case FS_CARD_REMOVED:
-            TERM_printDebug(term, "SD card removed\r\n");
+            TERM_printDebug(TERM_handle, "SD card removed\r\n");
             break;
             
         case FTP_CLIENT_CONNECTED:
-            TERM_printDebug(term, "FTP client connected\r\n");
+            TERM_printDebug(TERM_handle, "FTP client connected\r\n");
             break;
             
         case FTP_CLIENT_DISCONNECTED:
-            TERM_printDebug(term, "FTP client disconnected\r\n");
+            TERM_printDebug(TERM_handle, "FTP client disconnected\r\n");
             break;
             
         default:

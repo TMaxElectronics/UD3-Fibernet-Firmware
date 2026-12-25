@@ -26,7 +26,7 @@
 
 #include "tte.h"
 #include "ff.h"
-#include "../include/FiberComms.h"
+#include "FiberTerm.h"
 #include "string.h"
 #include <setjmp.h>
 

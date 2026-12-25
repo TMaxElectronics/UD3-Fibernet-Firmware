@@ -23,7 +23,7 @@
 
 #include "iotop.h"
 #include "string.h"
-#include "SerialLink.h"
+#include "FiberTerm.h"
 
 #define APP_NAME "iotop"
 #define APP_DESCRIPTION "shows performance stats"

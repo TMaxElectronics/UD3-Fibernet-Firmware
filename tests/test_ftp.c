@@ -31,7 +31,7 @@ BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * result){
     return flashResult;
 }
 
-TERMINAL_HANDLE * TERM_handle;                          //FiberComms.c
+TERMINAL_HANDLE * TERM_handle;                          //FiberTerm.c
 const char * FIBER_printBanner(void * handle){ return ""; }
 
 //---- a session

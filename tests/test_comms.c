@@ -10,6 +10,7 @@
 #include "stub_net.h"
 #include "stub_drivers.h"
 #include "FiberComms.h"
+#include "FiberTerm.h"
 #include "min.h"
 #include "min_id.h"
 #include "startup.h"
@@ -339,7 +340,7 @@ TEST(event_dhcp_success_raises_an_alarm_with_the_address){
 
 //----------------------------------------------------------------------------------------- keys for interactive commands
 static uint16_t key(const char * input){
-    xStreamBufferSend(streamRx, input, strlen(input), 0);
+    FIBER_termFeed((const uint8_t *) input, strlen(input));
     return FIBER_termGetKey(TERM_handle, 100);
 }
 

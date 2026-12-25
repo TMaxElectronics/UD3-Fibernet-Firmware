@@ -24,7 +24,7 @@
 #include "top.h"
 #include "string.h"
 #include "System.h"
-#include "FiberComms.h"
+#include "FiberTerm.h"
 
 #define APP_NAME "top"
 #define APP_DESCRIPTION "shows performance stats"

@@ -19,7 +19,7 @@
 
 //TERM_startTaskPerCommand stays off: RAM is tight and Fibernet's commands are not written for it. Commands run
 //inline in the task that feeds the terminal (Term_task); interactive apps (top, iotop, tte) read their keys with
-//FIBER_termGetKey (FiberComms.c). The FTP server calls its commands directly (FTP.c).
+//FIBER_termGetKey (FiberTerm.c). The FTP server calls its commands directly (FTP.c).
 
 //Working directory and the file commands (cat, ls, cd, mkdir) on the SD card
 #define TERM_SUPPORT_CWD 1
@@ -30,7 +30,7 @@
 extern void __attribute__((noreturn)) __pic32_software_reset(void);
 #define TERM_RESET_FUNCTION(X) __pic32_software_reset()
 
-//The UART terminal, for debug output from libraries (utilH's util.c prints to it); set in FiberComms.c
+//The UART terminal, for debug output from libraries (utilH's util.c prints to it); set in FiberTerm.c
 extern struct __TERMINAL_HANDLE__ * TERM_handle;
 
 #define TERM_MALLOC(X) pvPortMalloc(X)
@@ -38,7 +38,7 @@ extern struct __TERMINAL_HANDLE__ * TERM_handle;
 
 /*
  * The banner is longer than one print call may be (SERIAL_PRINT_BUFFER_SIZE), so it is printed in parts by
- * FIBER_printBanner, which returns an empty string for TTerm's own "%s" (TERM_printBootMessage).
+ * FIBER_printBanner (FiberTerm.c), which returns an empty string for TTerm's own "%s" (TERM_printBootMessage).
  */
 #ifdef TERM_ENABLE_STARTUP_TEXT
 const char * FIBER_printBanner(void * handle);

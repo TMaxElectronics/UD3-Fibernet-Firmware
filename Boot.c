@@ -1,6 +1,5 @@
 /*
- * UD3 bootloader (writes a .cyacd image to the UD3) and the terminal banner. Moved out of TTerm_cmd.c when TTerm became
- * the submodule Modules/TTerm.
+ * UD3 bootloader: writes a .cyacd image to the UD3.
  */
 
 #include <xc.h>
@@ -191,15 +190,3 @@ uint8_t CMD_boot(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     return TERM_CMD_EXIT_SUCCESS;
 }
 
-static const char FIBER_banner1[] = "\r\n   _/    _/  _/_/_/    _/_/_/        _/_/_/_/  _/  _/                            _/      _/              _/      \r\n  _/    _/  _/    _/        _/      _/            _/_/_/      _/_/    _/  _/_/  _/_/    _/    _/_/    _/_/_/_/   ";
-static const char FIBER_banner2[] = " _/    _/  _/    _/    _/_/        _/_/_/    _/  _/    _/  _/_/_/_/  _/_/      _/  _/  _/  _/_/_/_/    _/        \r\n_/    _/  _/    _/        _/      _/        _/  _/    _/  _/        _/        _/    _/_/  _/          _/         ";
-static const char FIBER_banner3[] = " _/_/    _/_/_/    _/_/_/        _/        _/  _/_/_/      _/_/_/  _/        _/      _/    _/_/_/      _/_/   ";
-
-//TERM_startupText (TTerm_config.h): the banner is longer than one print call may be, so it is printed in parts here
-const char * FIBER_printBanner(void * handlePtr){
-    TERMINAL_HANDLE * handle = (TERMINAL_HANDLE *) handlePtr;
-    ttprintfEcho("\r\n\n\n%s\r\n", FIBER_banner1);
-    ttprintfEcho("%s\r\n", FIBER_banner2);
-    ttprintfEcho("%s", FIBER_banner3);
-    return "";
-}

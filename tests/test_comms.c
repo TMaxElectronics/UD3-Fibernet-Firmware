@@ -11,15 +11,16 @@
 #include "stub_drivers.h"
 #include "FiberComms.h"
 #include "FiberTerm.h"
+#include "UdpLink.h"
 #include "min.h"
 #include "min_id.h"
 #include "startup.h"
 #include "SerialLink.h"
 #include "FreeRTOS_DHCP.h"
 
-extern ConnStats ConnectionStats;
+//the statistics are read-only for the firmware's other files; the tests also set them
+#define ConnectionStats (*(ConnStats *) UDP_getStats())
 extern TERMINAL_HANDLE * TERM_handle;
-extern struct freertos_sockaddr lastClient;
 
 static const struct freertos_sockaddr CLIENT = {.sin_port = 0x3412, .sin_addr = 0x0a00a8c0};
 static unsigned blocksAfterInit;

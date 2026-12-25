@@ -78,6 +78,7 @@
       <itemPath>include/DMAconfig.h</itemPath>
       <itemPath>include/Pic32Types.h</itemPath>
       <itemPath>include/FiberComms.h</itemPath>
+      <itemPath>include/UdpLink.h</itemPath>
       <itemPath>include/FiberTerm.h</itemPath>
       <itemPath>include/Board.h</itemPath>
       <itemPath>include/AppConfig.h</itemPath>
@@ -172,6 +173,7 @@
       <itemPath>main.c</itemPath>
       <itemPath>LED.c</itemPath>
       <itemPath>FiberComms.c</itemPath>
+      <itemPath>UdpLink.c</itemPath>
       <itemPath>FiberTerm.c</itemPath>
       <itemPath>Board.c</itemPath>
       <itemPath>min.c</itemPath>

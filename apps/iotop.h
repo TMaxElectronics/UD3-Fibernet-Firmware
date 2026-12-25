@@ -25,10 +25,9 @@
 #define app_iotop_H
 
 #include "TTerm.h"
-#include "FiberComms.h"
+#include "UdpLink.h"
 
 uint8_t REGISTER_iotop(TermCommandDescriptor * desc);
 
-uint8_t iotop_stat_ptr(ConnStats * ptr);
 
 #endif

@@ -16,6 +16,7 @@
 #include "FreeRTOS_Sockets.h"
 #include "min.h"
 #include "FiberComms.h"
+#include "UdpLink.h"
 #include "min_id.h"
 #include "startup.h"
 #include "LAN9250.h"
@@ -200,9 +201,7 @@ static void startupTask(void * params){
     //create the listener tasks
     
     xTaskCreate(FTP_task, APP_TASK_FTP_NAME, APP_TASK_FTP_STACK, NULL, APP_TASK_FTP_PRIO, NULL);
-    xTaskCreate(COMMS_udpDataHandler, APP_TASK_UDP_DATA_NAME, APP_TASK_UDP_DATA_STACK, NULL, APP_TASK_UDP_DATA_PRIO, NULL);
-    xTaskCreate(COMMS_udpDiscoverHandler, APP_TASK_UDP_DISCOVER_NAME, APP_TASK_UDP_DISCOVER_STACK, NULL, APP_TASK_UDP_DISCOVER_PRIO, NULL);
-    xTaskCreate(COMMS_statsHandler, APP_TASK_STATS_NAME, APP_TASK_STATS_STACK, NULL, APP_TASK_STATS_PRIO, NULL);
+    UDP_startTasks();
     
     //inform the UD3
     COMMS_pushAlarm(ALARM_PRIO_INFO, deviceReady ? "FiberNet networking started" : "FiberNet networking started without UD3 ID (default MAC)", ALARM_NO_VALUE);

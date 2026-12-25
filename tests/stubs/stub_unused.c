@@ -25,4 +25,3 @@ UNUSED(WriteData)
 
 //top, iotop and the editor tte only draw on the terminal
 __attribute__((weak)) int REGISTER_apps(void * list){ return 0xff; }
-__attribute__((weak)) int iotop_stat_ptr(void * stats){ return 0; }

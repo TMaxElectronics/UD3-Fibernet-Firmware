@@ -22,3 +22,6 @@
 [submodule "Modules/DLL"]
 	path = Modules/DLL
 	url = https://github.com/TMaxElectronics/DLL.git
+[submodule "Modules/Pic32Timer"]
+	path = Modules/Pic32Timer
+	url = https://github.com/TMaxElectronics/Pic32Timer.git

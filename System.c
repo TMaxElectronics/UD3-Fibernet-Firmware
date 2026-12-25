@@ -6,6 +6,7 @@
 #include "System.h"
 #include "task.h"
 #include "SPI.h"
+#include "Timer.h"
 
 const char SYS_fullBar[] = "=======================================================";
 const char SYS_emptyBar[] = "-------------------------------------------------------";
@@ -47,6 +48,21 @@ struct __SPIHandle_t__ * SYS_initSpi(uint32_t module, volatile uint32_t* SDOPin,
     handle->CON->ON = 1;
     
     return handle;
+}
+
+//timer 2 with timer 3 as its upper half, and the index of the 1:256 prescaler of a type B timer
+#define SYS_RUNTIME_TIMER 2
+#define SYS_RUNTIME_TIMER_PRESCALER_256 7
+
+void SYS_startRunTimeCounter(void){
+    //the handle type is the library's TimerHandle_t, which has the same name as the one in FreeRTOS' timers.h
+    //(not included here)
+    TimerHandle_t * timer = Tmr_init(SYS_RUNTIME_TIMER, 1);
+    configASSERT(timer != NULL);
+    
+    //the period registers keep their value (0xffffffff after a reset), the counter just runs through
+    TMR_setPrescaler(timer, SYS_RUNTIME_TIMER_PRESCALER_256);
+    TMR_setEnabled(timer, 1);
 }
 
 uint32_t SYS_getCPULoadFine(TaskStatus_t * taskStats, uint32_t taskCount, uint32_t sysTime){

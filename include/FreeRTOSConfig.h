@@ -111,6 +111,12 @@ be called.  Only API functions that end in ...FromISR() can be used within
 interrupts. */
 #define configMAX_SYSCALL_INTERRUPT_PRIORITY	0x04
     
+/* The tick interrupt is timer 1, which is also what port.c uses if these are not defined. They are defined here so
+the Pic32Timer library (TimerConfig.c) can see which timer vector is taken and doesn't install its own handler there. */
+#define configTICK_INTERRUPT_VECTOR             _TIMER_1_VECTOR
+#define configCLEAR_TICK_TIMER_INTERRUPT()      IFS0CLR = _IFS0_T1IF_MASK
+
+/* Run time statistics: timers 2 and 3 as one free running 32 bit counter, started by SYS_startRunTimeCounter() */
 #define portGET_RUN_TIME_COUNTER_VALUE()	((TMR3 << 16) | TMR2)
 #define portCONFIGURE_TIMER_FOR_RUN_TIME_STATS()	
 

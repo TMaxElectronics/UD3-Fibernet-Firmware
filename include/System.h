@@ -32,6 +32,10 @@ const char * SYS_getTaskStateString(eTaskState state);
 uint32_t * SYS_makeCoherent(uint32_t * nonCoherent);
 uint32_t * SYS_makeNonCoherent(uint32_t * coherent);
 
+//Starts timers 2 and 3 as one free running 32 bit counter (prescaler 256), the time base of the run time
+//statistics (portGET_RUN_TIME_COUNTER_VALUE in FreeRTOSConfig.h)
+void SYS_startRunTimeCounter(void);
+
 //Sets up an SPI module as master with the Pic32Spi library (same parameters as its SPI_init) and returns its handle.
 //The data input is sampled at the end of the data output time (SMP = 1) in every mode, see System.c
 struct __SPIHandle_t__ * SYS_initSpi(uint32_t module, volatile uint32_t* SDOPin, uint8_t SDIPin, uint8_t spiMode, uint32_t clkFreq);

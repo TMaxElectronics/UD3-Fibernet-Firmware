@@ -79,6 +79,7 @@
       <itemPath>include/DMAconfig.h</itemPath>
       <itemPath>include/Pic32Types.h</itemPath>
       <itemPath>include/FiberComms.h</itemPath>
+      <itemPath>include/LAN9250_regs.h</itemPath>
       <itemPath>include/Bootfile.h</itemPath>
       <itemPath>include/UD3.h</itemPath>
       <itemPath>include/NetConfig.h</itemPath>

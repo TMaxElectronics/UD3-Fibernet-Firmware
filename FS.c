@@ -10,8 +10,6 @@
 #include "ff.h"
 #include "SerialLink.h"
 
-//#define DEBUG
-
 //set while the card is in the slot and initialised (written by the FS task only)
 static volatile unsigned FS_cardReady = 0;
 static TaskHandle_t FS_taskHandle = NULL;
@@ -43,10 +41,8 @@ void FS_task(void * params){
         if(currState != SDState){
             SDState = currState;
             if(SDState){        //sd card was just connected
-                //COMMS_eventHook(FS_CARD_CONNECTED);
                 vTaskDelay(50);
             }else{              //sd card was just removed
-                //COMMS_eventHook(FS_CARD_REMOVED);
                 SDintialized = 0;
                 FS_cardReady = 0;
                 f_mount(NULL, "", 0);
@@ -59,7 +55,6 @@ void FS_task(void * params){
             if(disk_initialize(0) == 0){
                 SDintialized = 1;
                 FS_cardReady = 1;
-                //SERIAL_print("sd initialized\r\n");
                 f_mount(fso, "", 0);
                 f_chdir("/");
                 
@@ -72,9 +67,6 @@ void FS_task(void * params){
                     f_unlink("/bootDone.hex");
                     f_rename("/boot.hex", "/bootDone.hex");
                 }
-                
-            }else{
-                //SERIAL_print("sd no initialized\r\n");
             }
         }
         
@@ -141,9 +133,6 @@ char * FS_newCWD(char * oldPath, char * newPath){
     currPart = 0; 
     
     if(*pathParts[0] != 0){  //the first position is a valid name -> append to current path
-        #ifdef DEBUG
-        SERIAL_print("copied old path (appending)\r\n");
-        #endif
         strncpy(temp, oldPath, FS_PATH_BUFFER_SIZE - 1);
         temp[FS_PATH_BUFFER_SIZE - 1] = 0;
         if(temp[0] == 0) strcpy(temp, "/");
@@ -154,31 +143,16 @@ char * FS_newCWD(char * oldPath, char * newPath){
     
     for(; currPart < count; currPart++){
         if(*pathParts[currPart] == 0){
-            #ifdef DEBUG
-            SERIAL_print("skipped empty part %d\r\n", currPart);
-            #endif
         }else if(strcmp(pathParts[currPart], "..") == 0){
             FS_dirUp(temp);
-            #ifdef DEBUG
-            SERIAL_print("Part %d: \"%s\" (go back one)\r\n", currPart, pathParts[currPart]);
-            #endif
         }else if(strcmp(pathParts[currPart], ".") == 0){
-            #ifdef DEBUG
-            SERIAL_print("Part %d: \"%s\" (skipped)\r\n", currPart, pathParts[currPart]);
-            #endif
         }else{
             if(!FS_appendPathPart(temp, pathParts[currPart])) break;
-            #ifdef DEBUG
-            SERIAL_print("Part %d: \"%s\" (appended)\r\n", currPart, pathParts[currPart]);
-            #endif
         }
     }
     
     char * ret = pvPortMalloc(strlen(temp) + 1);
     if(ret != NULL) strcpy(ret, temp);
-    #ifdef DEBUG
-    if(ret != NULL) SERIAL_print("newPath = \"%s\"\r\n", ret);
-    #endif
     
     vPortFree(temp);
     vPortFree(pathParts);

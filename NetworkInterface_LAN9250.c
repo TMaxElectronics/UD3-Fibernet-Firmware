@@ -13,8 +13,6 @@
 #include "LED.h"
 #include "include/FiberComms.h"
 
-unsigned debug = 0;
-
 /* INTERNAL API FUNCTIONS. */
 BaseType_t xNetworkInterfaceInitialise( void ){
     ETH_init();

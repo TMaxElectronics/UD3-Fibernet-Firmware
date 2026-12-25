@@ -221,8 +221,6 @@ static void startupTask(void * params){
     
     //kill ourselves, as our job is done. Nice
     vTaskDelete(NULL);
-    
-    while(1);
 }
 
 uint32_t currCrc = 0xffffffff;

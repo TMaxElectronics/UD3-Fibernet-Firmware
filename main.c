@@ -81,10 +81,6 @@ void vApplicationMallocFailedHook( void ){
     LED_showCode((uint8_t*)LED_mallocFailedCode);
 }
 
-void vApplicationIdleHook( void ){
-    
-}
-
 void vApplicationStackOverflowHook( TaskHandle_t pxTask, char *pcTaskName )
 {
 	( void ) pcTaskName;
@@ -93,10 +89,6 @@ void vApplicationStackOverflowHook( TaskHandle_t pxTask, char *pcTaskName )
 	taskDISABLE_INTERRUPTS();
     configASSERT(0);
     LED_showCode((uint8_t*)LED_stackOverflowCode);
-}
-
-void vApplicationTickHook( void ){
-    
 }
 
 void _general_exception_handler( unsigned long ulCause, unsigned long ulStatus ){

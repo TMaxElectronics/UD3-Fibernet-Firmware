@@ -17,7 +17,6 @@
 #include "TTerm.h"
 #include "startup.h"
 
-static TaskHandle_t TXTask = NULL;
 SemaphoreHandle_t ETH_commsSem;
 SemaphoreHandle_t ETH_commsWaitSem;
 uint16_t packetCount = 0;
@@ -100,7 +99,6 @@ void ETH_init(){
 }
 
 unsigned linkState = 0;
-uint8_t linkCheckDivider = 0;
 
 //running task. Checks for interrupts and services any that might have occured
 static void ETH_run( void *pvParameters ){
@@ -130,12 +128,6 @@ static void ETH_run( void *pvParameters ){
                 }
                 intClear |= LAN9250_INTERRUPT_PHY_EVENT;
             }
-            
-            /* unused, this gets triggered as soon as the MAC loads a frame with the IOC (interrupt on completion) flag set, which we don't use
-            if(intStatus & LAN9250_INTERRUPT_TX_IOC){
-            
-            }
-            */
             
             if(intStatus & LAN9250_INTERRUPT_RX_DMA){
                 intClear |= LAN9250_INTERRUPT_RX_DMA;
@@ -362,11 +354,6 @@ BaseType_t ETH_writePacket(uint8_t * data, uint16_t length){
     return pdTRUE;
 }
 
-//software reset
-void ETH_reset(){
-    ETH_writeReg(LAN9250_RESET_CTL, 0x00000001);
-}
-
 unsigned ETH_rxDataAvailable(){
     //check if the RX_STATUS_LEVEL interrupt is active (which occurs when at least one packet is in the FiFo) 
     ETH_clearIF(LAN9250_INTERRUPT_RX_STATUS_LEVEL);
@@ -483,11 +470,6 @@ void PHY_setSpecialMode(uint8_t phyMode){
     ETH_writePhy(LAN9250_PHY_SPECIAL_MODES, currVal);
 }
 
-void PHY_setAutoNegAbilities(unsigned nextPage, unsigned remoteFault, unsigned extendPage, unsigned asymmetricPause, unsigned symmetricPause, unsigned fd100BaseX, unsigned hd100BaseX, unsigned fd10BaseT, unsigned hd10BaseT, uint8_t selectorField){
-    uint32_t writeVal = (nextPage << 15) | (remoteFault << 13) | (extendPage << 12) | (asymmetricPause << 11) | (symmetricPause << 10) | (fd100BaseX << 8) | (hd100BaseX << 7) | (fd10BaseT << 6) | (hd10BaseT << 5) | (selectorField);
-    ETH_writePhy(LAN9250_PHY_AN_ADV, writeVal);
-}
-
 void PHY_setBasicControl(unsigned loopback, unsigned speedSelect, unsigned autoNegotiate, unsigned powerDown, unsigned restartAutoNegotioation, unsigned duplexMode, unsigned collisionTest){
     uint32_t writeVal = (loopback << 14) | (speedSelect << 13) | (autoNegotiate << 12) | (powerDown << 11) | (restartAutoNegotioation << 9) | (duplexMode << 8) | (collisionTest << 7);
     ETH_writePhy(LAN9250_PHY_BASIC_CONTROL, writeVal);
@@ -496,11 +478,6 @@ void PHY_setBasicControl(unsigned loopback, unsigned speedSelect, unsigned autoN
 void ETH_setMacControl(unsigned receiveAll, unsigned enableEnergyEfficientMode, unsigned filterOwnPackets, unsigned enableLoopBack, unsigned enableFullDuplex, unsigned passAllMulticast, unsigned enablePromiscuousMode, unsigned enableInverseFilter, unsigned passBadFrames, unsigned hashOnly, unsigned enableHashcheck, unsigned disableBroadcast, unsigned disableRetry, unsigned stripPadding, uint8_t backOffLimit, unsigned enableDeferralCheck, unsigned TXEnable, unsigned RXEnable){
     uint32_t writeVal = (receiveAll << 31) | (enableEnergyEfficientMode << 25) | (filterOwnPackets << 23) | (enableLoopBack << 21) | (enableFullDuplex << 20) | (passAllMulticast << 19) | (enablePromiscuousMode << 18) | (enableInverseFilter << 17) | (passBadFrames << 16) | (hashOnly << 15) | (enableHashcheck << 13) | (disableBroadcast << 11) | (disableRetry << 10) | (stripPadding << 8) | (backOffLimit << 6) | (enableDeferralCheck << 5) | (TXEnable << 3) | (RXEnable << 2);
     ETH_writeMac(LAN9250_MAC_CR, writeVal);
-}
-
-void ETH_setMacChcksmControl(unsigned offloadEngineEnable, unsigned rxOffloadMode, unsigned rxOffloadEngineEnable){
-    uint32_t writeVal = (offloadEngineEnable << 16) | (rxOffloadMode << 1) | (rxOffloadEngineEnable << 0);
-    ETH_writeMac(LAN9250_MAC_COE_CR, writeVal);
 }
 
 void ETH_setPowermanagement(uint8_t pmtMode, unsigned sleep, unsigned autoWakeup, unsigned enableLEDs, unsigned enable1588Clock, unsigned enable1588Timestamp, unsigned enableClocking, unsigned enableEnergyDetect, unsigned enableWOL, unsigned bufferType, unsigned enablePMEPin){
@@ -514,12 +491,6 @@ void ETH_setPowermanagement(uint8_t pmtMode, unsigned sleep, unsigned autoWakeup
 void ETH_setTxConf(unsigned allowOverrun, unsigned enableTX){
     uint32_t writeVal = (allowOverrun << 2) | (enableTX << 1);
     ETH_writeReg(LAN9250_TX_CFG, writeVal);
-}
-
-void ETH_forceTXDiscard(){
-    uint32_t currState = ETH_readReg(LAN9250_TX_CFG);
-    currState |= LAN9250_TX_CFG_FORCE_DATA_DISCARD | LAN9250_TX_CFG_FORCE_STATUS_DISCARD;
-    ETH_writeReg(LAN9250_TX_CFG, currState);
 }
 
 void ETH_setRxConf(uint8_t dataAlignment, uint16_t dmaCount, uint8_t dataOffset){
@@ -541,12 +512,6 @@ void ETH_setFifoInt(uint8_t txDataAvailableLevel, uint8_t txStatusLevel, uint8_t
 void ETH_enableInt(uint32_t intsToEnable){
     uint32_t currState = ETH_readReg(LAN9250_INT_EN);
     currState |= intsToEnable;
-    ETH_writeReg(LAN9250_INT_EN, currState);
-}
-
-void ETH_disableInt(uint32_t intsToDisable){
-    uint32_t currState = ETH_readReg(LAN9250_INT_EN);
-    currState &= ~intsToDisable;
     ETH_writeReg(LAN9250_INT_EN, currState);
 }
 
@@ -581,14 +546,6 @@ void ETH_writeMacAddress(uint8_t * macAddr){
 }
 
 //TODO clean up the following functions
-
-void ETH_dumpRX(){
-    if(!xSemaphoreTake(ETH_commsSem, 100)) return;
-    uint32_t info = ETH_readReg(LAN9250_RX_FIFO_INF);
-    if(info != 0) SERIAL_printDebug("RX info=0x%08x\r\n", info);
-    SERIAL_printDebug("TX info=0x%08x\r\n", ETH_readReg(LAN9250_TX_FIFO_INF));
-    xSemaphoreGive(ETH_commsSem);
-}
 
 void ETH_dumpTX(){
     uint16_t count = ETH_getTXStatusCount();

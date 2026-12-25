@@ -60,6 +60,7 @@
       </logicalFolder>
       <logicalFolder name="f3" displayName=".services" projectFiles="true">
         <itemPath>include/FTP.h</itemPath>
+        <itemPath>include/FTP_private.h</itemPath>
       </logicalFolder>
       <logicalFolder name="f4" displayName=".THex" projectFiles="true">
         <itemPath>THex/Include/THex.h</itemPath>
@@ -176,6 +177,7 @@
       <itemPath>main.c</itemPath>
       <itemPath>LED.c</itemPath>
       <itemPath>FiberComms.c</itemPath>
+      <itemPath>FTP_commands.c</itemPath>
       <itemPath>Bootfile.c</itemPath>
       <itemPath>UD3.c</itemPath>
       <itemPath>NetConfig.c</itemPath>

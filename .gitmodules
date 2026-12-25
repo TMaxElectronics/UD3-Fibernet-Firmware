@@ -13,3 +13,12 @@
 [submodule "Modules/Pic32Spi"]
 	path = Modules/Pic32Spi
 	url = https://github.com/TMaxElectronics/Pic32Spi.git
+[submodule "Modules/Pic32FastSd"]
+	path = Modules/Pic32FastSd
+	url = https://github.com/TMaxElectronics/Pic32FastSd.git
+[submodule "Modules/RtosFs"]
+	path = Modules/RtosFs
+	url = https://github.com/TMaxElectronics/RtosFs.git
+[submodule "Modules/DLL"]
+	path = Modules/DLL
+	url = https://github.com/TMaxElectronics/DLL.git

@@ -12,10 +12,8 @@
         <itemPath>communication_api.h</itemPath>
       </logicalFolder>
       <logicalFolder name="f2" displayName=".FatFs &amp; SD Card" projectFiles="true">
-        <itemPath>FatFs/include/diskio.h</itemPath>
-        <itemPath>FatFs/include/ff.h</itemPath>
-        <itemPath>FatFs/include/ffconf.h</itemPath>
-        <itemPath>FatFs/include/integer.h</itemPath>
+        <itemPath>include/ffconf.h</itemPath>
+        <itemPath>include/diskioConfig.h</itemPath>
       </logicalFolder>
       <logicalFolder name="f1" displayName=".FreeRTOS" projectFiles="true">
         <logicalFolder name="f1" displayName="Core" projectFiles="true">
@@ -109,12 +107,6 @@
         <itemPath>cybtldr_parse.c</itemPath>
         <itemPath>communication_api.c</itemPath>
       </logicalFolder>
-      <logicalFolder name="f2" displayName=".FatFs &amp; SD Card" projectFiles="true">
-        <itemPath>FatFs/ff.c</itemPath>
-        <itemPath>FatFs/ffsystem.c</itemPath>
-        <itemPath>FatFs/ffunicode.c</itemPath>
-        <itemPath>FatFs/mmcpic32.c</itemPath>
-      </logicalFolder>
       <logicalFolder name="f1" displayName=".FreeRTOS" projectFiles="true">
         <logicalFolder name="f1" displayName="Core" projectFiles="true">
           <itemPath>FreeRTOS/Core/event_groups.c</itemPath>
@@ -165,6 +157,11 @@
         <itemPath>Modules/Pic32Uart/UartConfig.c</itemPath>
         <itemPath>Modules/Pic32Uart/printf.c</itemPath>
         <itemPath>Modules/Pic32Spi/SPI.c</itemPath>
+        <itemPath>ModulesGlue/RtosFs_build.c</itemPath>
+        <itemPath>Modules/RtosFs/ffsystem.c</itemPath>
+        <itemPath>Modules/RtosFs/ffunicode.c</itemPath>
+        <itemPath>Modules/Pic32FastSd/mmcpic32.c</itemPath>
+        <itemPath>Modules/DLL/DLL.c</itemPath>
       </logicalFolder>
       <itemPath>ConfigPerformance.c</itemPath>
       <itemPath>LAN9250.c</itemPath>
@@ -270,7 +267,7 @@
         <property key="use-cci" value="false"/>
         <property key="use-iar" value="false"/>
         <property key="use-indirect-calls" value="false"/>
-        <appendMe value="-I ./include -I ./FreeRTOS/Core/include -I ./FreeRTOS/ -I ./FreeRTOS/TCPIP/include -I ./FatFs -I ./FatFs/include -I ./THex/include -I ./FreeRTOS/Core/portable/MPLAB/PIC32MX -I ./FreeRTOS/TCPIP/portable/Compiler/GCC -I ./Modules/TTerm/Core/include -I ./Modules/TTerm/apps/include -I ./Modules/utilH/include -I ./Modules/Pic32DMA/include -I ./Modules/Pic32Uart/include -I ./Modules/Pic32Spi/include -include ./include/xc32_compat.h"/>
+        <appendMe value="-I ./include -I ./FreeRTOS/Core/include -I ./FreeRTOS/ -I ./FreeRTOS/TCPIP/include -I ./THex/include -I ./FreeRTOS/Core/portable/MPLAB/PIC32MX -I ./FreeRTOS/TCPIP/portable/Compiler/GCC -I ./Modules/TTerm/Core/include -I ./Modules/TTerm/apps/include -I ./Modules/utilH/include -I ./Modules/Pic32DMA/include -I ./Modules/Pic32Uart/include -I ./Modules/Pic32Spi/include -I ./Modules/RtosFs/include -I ./Modules/DLL/include -include ./include/xc32_compat.h"/>
       </C32>
       <C32-AR>
         <property key="additional-options-chop-files" value="false"/>

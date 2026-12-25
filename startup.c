@@ -18,7 +18,7 @@
 #include "min_id.h"
 #include "startup.h"
 #include "LAN9250.h"
-#include "FatFs/include/ff.h"
+#include "ff.h"
 #include "FS.h"
 #include "FTP.h"
 #include "System.h"

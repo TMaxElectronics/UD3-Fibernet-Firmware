@@ -12,7 +12,23 @@
 
 //#define DEBUG
 
+//set while the card is in the slot and initialised (written by the FS task only)
+static volatile unsigned FS_cardReady = 0;
+static TaskHandle_t FS_taskHandle = NULL;
+
+/*
+ * Called by the libraries before they touch the card (RtosFs when it mounts the volume, the SD driver before it
+ * waits for the card): is the card there and initialised? The name comes from Pic32FastSd, whose own card task
+ * powers the card up on this call; the Fibernet has no card power switching, so this only reports the state.
+ * The FS task itself always gets 1, as it is the one initialising the card.
+ */
+uint32_t FS_clearPowerTimeout(){
+    if(xTaskGetCurrentTaskHandle() == FS_taskHandle) return 1;
+    return FS_cardReady;
+}
+
 void FS_task(void * params){
+    FS_taskHandle = xTaskGetCurrentTaskHandle();
     SPIHandle_t * handle = SYS_initSpi(1, &RPA4R, 0, 5, 400000);
     disk_setSPIHandle(handle);
     
@@ -32,13 +48,17 @@ void FS_task(void * params){
             }else{              //sd card was just removed
                 //COMMS_eventHook(FS_CARD_REMOVED);
                 SDintialized = 0;
+                FS_cardReady = 0;
                 f_mount(NULL, "", 0);
+                //the driver only initialises a card it believes is not initialised
+                disk_uninitialize(0);
             }
         }
         
         if(SDState && !SDintialized){
             if(disk_initialize(0) == 0){
                 SDintialized = 1;
+                FS_cardReady = 1;
                 //SERIAL_print("sd initialized\r\n");
                 f_mount(fso, "", 0);
                 f_chdir("/");

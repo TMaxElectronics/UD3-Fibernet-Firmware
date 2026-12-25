@@ -58,7 +58,7 @@ void COMMS_init(){
     FIBER_termInit();
 }
 
-static void send_and_free(uint8_t * min_payload, uint16_t len_payload){
+static void COMMS_forwardToClient(uint8_t * min_payload, uint16_t len_payload){
     UDP_countTxFrame(len_payload);
     //we got a valid transport frame from the UD3, so we send it on to the PC
     UDP_sendToLastClient(min_payload, len_payload);
@@ -77,7 +77,7 @@ void min_application_handler(uint8_t min_id, uint8_t * min_payload, uint16_t len
             LED_ethPacketReceivedHook();
         }else if(port == COMMS_UART){
             //we got a valid transport frame from the UD3, so we send it on to the PC
-            send_and_free(min_payload, len_payload);
+            COMMS_forwardToClient(min_payload, len_payload);
         }
     }else{
         
@@ -150,11 +150,11 @@ void min_tx_finished(void * port){
     ctx->tx_data_buffer = 0;
 }
 
-static void COMMS_pushEvent(Event evt){
-    min_send_frame(COMMS_UART, MIN_ID_EVENT, (uint8_t *) &evt, sizeof(Event));
+static void COMMS_pushEvent(Event_t evt){
+    min_send_frame(COMMS_UART, MIN_ID_EVENT, (uint8_t *) &evt, sizeof(Event_t));
 }
 
-void COMMS_eventHook(Event evt){
+void COMMS_eventHook(Event_t evt){
     char cBuffer[16];
     uint32_t ulIPAddress, ulNetMask, ulGatewayAddress, ulDNSServerAddress;
     
@@ -185,7 +185,7 @@ void COMMS_eventHook(Event evt){
             FreeRTOS_GetAddressConfiguration( &ulIPAddress, &ulNetMask, &ulGatewayAddress, &ulDNSServerAddress );
             FreeRTOS_inet_ntoa( ulIPAddress, cBuffer );
             char * string;
-            if(DHCP_enabled()){
+            if(NETCFG_isDhcpEnabled()){
                 string = "DHCP";
             }else{
                 string = "IP";

@@ -37,7 +37,7 @@ uint8_t REGISTER_iotop(TermCommandDescriptor * desc){
 //Runs inline in the terminal task until q or Ctrl-C
 static uint8_t CMD_main(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     TERM_sendVT100Code(handle, _VT100_RESET, 0); TERM_sendVT100Code(handle, _VT100_CURSOR_POS1, 0);
-    const ConnStats * ConnectionStats = UDP_getStats();
+    const ConnStats_t * ConnectionStats = UDP_getStats();
     uint16_t c = 0;
     do{
         TERM_sendVT100Code(handle, _VT100_CURSOR_POS1, 0);

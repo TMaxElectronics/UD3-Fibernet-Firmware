@@ -25,7 +25,7 @@ extern volatile unsigned deviceReady;
 #define UD3_name ((char *) UD3_getName())
 #define UD3_sn ((char *) UD3_getSerial())
 //the statistics are read-only for the firmware's other files; the tests also set them
-#define ConnectionStats (*(ConnStats *) UDP_getStats())
+#define ConnectionStats (*(ConnStats_t *) UDP_getStats())
 extern TERMINAL_HANDLE * TERM_handle;
 
 static const struct freertos_sockaddr CLIENT = {.sin_port = 0x3412, .sin_addr = 0x0a00a8c0};
@@ -60,7 +60,7 @@ static void datagram(const void * data, int length){
 }
 static Socket_t runDataHandler(void){
     net_onCreate = scriptSocket;
-    task_call(COMMS_udpDataHandler, NULL);
+    task_call(UDP_dataTask, NULL);
     return net_created(net_createdCount() - 1);
 }
 static void fromUD3(const MinFrame * frame){ min_poll(COMMS_UART, (uint8_t *) frame->data, frame->length); }
@@ -74,14 +74,14 @@ static void checkQueued(unsigned index, const MinFrame * frame){
 //---------------------------------------------------------------------------------------------------- Teslaterm -> UD3
 TEST(checkUDPFrame_classifies_packets){
     MinFrame transport = minFrame_transport(20, 5, "abc", 3), plain = minFrame_plain(20, "abc", 3);
-    CHECK_EQ(min_checkUDPFrame(transport.data, transport.length), 3);
-    CHECK_EQ(min_checkUDPFrame(plain.data, plain.length), MIN_NON_TRANSPORT_FRAME);
-    CHECK_EQ(min_checkUDPFrame(transport.data, 9), MIN_FRAME_INVALID);
-    CHECK_EQ(min_checkUDPFrame(transport.data, 0), MIN_FRAME_INVALID);
+    CHECK_EQ(UDP_classifyFrame(transport.data, transport.length), 3);
+    CHECK_EQ(UDP_classifyFrame(plain.data, plain.length), MIN_NON_TRANSPORT_FRAME);
+    CHECK_EQ(UDP_classifyFrame(transport.data, 9), MIN_FRAME_INVALID);
+    CHECK_EQ(UDP_classifyFrame(transport.data, 0), MIN_FRAME_INVALID);
     for(int i = 0; i < 3; i++){
         MinFrame bad = transport;
         bad.data[i] = 0xab;
-        CHECK_EQ(min_checkUDPFrame(bad.data, bad.length), MIN_FRAME_INVALID);
+        CHECK_EQ(UDP_classifyFrame(bad.data, bad.length), MIN_FRAME_INVALID);
     }
 }
 
@@ -158,7 +158,7 @@ TEST(udp_waits_for_memory_for_the_next_buffer){
     CHECK_EQ(uart_queuedCount, 2);
 }
 
-XFAIL(udp_longest_transport_frame_is_forwarded, "COMMS_UDP_BUFFER_SIZE (FiberComms.h) is 300: a transport frame with "
+XFAIL(udp_longest_transport_frame_is_forwarded, "COMMS_UDP_BUFFER_SIZE (AppConfig.h) is 300: a transport frame with "
       "stuff bytes can have about 400, the end of longer datagrams is lost"){
     uint8_t payload[255];
     memset(payload, 0xaa, sizeof(payload));
@@ -271,7 +271,7 @@ TEST(tx_space_is_the_free_heap_in_16_bit){
 static Socket_t runDiscovery(const void * query, int length){
     datagram(query, length);
     net_onCreate = scriptSocket;
-    task_call(COMMS_udpDiscoverHandler, NULL);
+    task_call(UDP_discoverTask, NULL);
     return net_created(net_createdCount() - 1);
 }
 
@@ -340,7 +340,7 @@ TEST(event_dhcp_success_raises_an_alarm_with_the_address){
     COMMS_eventHook(ETH_DHCP_SUCCESS);
     CHECK_EQ(uart_queuedCount, 2);
     CHECK_STR((char *) &uart_queued[1].data[10], "DHCP Successful (IP=10.0.0.7)");
-    DHCP_enable(pdFALSE);
+    NETCFG_setDhcpEnabled(pdFALSE);
     COMMS_eventHook(ETH_DHCP_SUCCESS);
     CHECK_STR((char *) &uart_queued[3].data[10], "IP Successful (IP=10.0.0.7)");
 }
@@ -408,16 +408,16 @@ TEST(ifconfig_sets_the_static_configuration){
     CHECK_EQ(net_ip, FreeRTOS_inet_addr("192.168.1.5"));
     CHECK_EQ(net_mask, FreeRTOS_inet_addr("255.255.255.0"));
     CHECK_EQ(net_gateway, FreeRTOS_inet_addr("192.168.1.1"));
-    CHECK_EQ(DHCP_enabled(), pdFALSE);
+    CHECK_EQ(NETCFG_isDhcpEnabled(), pdFALSE);
     CHECK_EQ(xApplicationDHCPHook(eDHCPPhasePreDiscover, 0), eDHCPStopNoChanges);
     CHECK_CONTAINS(uart_text, "inet addr: 192.168.1.5 Mask: 255.255.255.0");
 }
 
 TEST(ifconfig_dhcp){
     setup();
-    DHCP_enable(pdFALSE);
+    NETCFG_setDhcpEnabled(pdFALSE);
     command("ifconfig dhcp");
-    CHECK_EQ(DHCP_enabled(), pdTRUE);
+    CHECK_EQ(NETCFG_isDhcpEnabled(), pdTRUE);
     CHECK_EQ(net_dhcpRestarts, 1);
     CHECK_EQ(xApplicationDHCPHook(eDHCPPhasePreDiscover, 0), eDHCPContinue);
     CHECK_EQ(xApplicationDHCPHook(eDHCPPhasePreRequest, 0), eDHCPContinue);
@@ -444,7 +444,7 @@ static void runStats(unsigned packets, unsigned count){
     packetsPerRound = packets;
     rounds = count;
     rtos_onDelay = traffic;
-    task_call(COMMS_statsHandler, NULL);
+    task_call(UDP_statsTask, NULL);
 }
 
 TEST(stats_rates_are_per_second){
@@ -456,7 +456,7 @@ TEST(stats_rates_are_per_second){
     CHECK_EQ(ConnectionStats.rxDataRateAVG, 30);
 }
 
-XFAIL(stats_average_reaches_a_constant_rate, "COMMS_statsHandler (FiberComms.c) rounds the averages down in every step: "
+XFAIL(stats_average_reaches_a_constant_rate, "UDP_statsTask (UdpLink.c) rounds the averages down in every step: "
       "they stay up to 9 packets/s and 33 bytes/s too low, a steady 8 packets/s shows 0"){
     setup();
     runStats(4, 1000);

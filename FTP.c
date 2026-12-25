@@ -31,7 +31,7 @@ unsigned FTP_cmdsAdded = 0;
 static const TickType_t xReceiveTimeOut = pdMS_TO_TICKS(10000);
 static const TickType_t xDataTimeOut = pdMS_TO_TICKS(FTP_DATA_TIMEOUT_MS);
 
-static uint32_t print(void * port, char * format, ...);
+static uint32_t FTP_print(void * port, char * format, ...);
 static void FTP_clientTask(void *pvParameters);
 static void FTP_runLine(TERMINAL_HANDLE * handle, char * line, uint16_t length);
 static uint8_t FTP_errorPrinter(TERMINAL_HANDLE * handle, uint32_t retCode);
@@ -70,12 +70,12 @@ void FTP_task(void * params){
         if(xConnectedSocket == NULL || xConnectedSocket == FREERTOS_INVALID_SOCKET) continue;
 
         //initialise the client handle
-        FTP_CLIENT_HANDLE * newClient = pvPortMalloc(sizeof(FTP_CLIENT_HANDLE));
+        FTP_ClientHandle_t * newClient = pvPortMalloc(sizeof(FTP_ClientHandle_t));
         if(newClient == NULL){
             FreeRTOS_closesocket(xConnectedSocket);
             continue;
         }
-        memset(newClient, 0, sizeof(FTP_CLIENT_HANDLE));
+        memset(newClient, 0, sizeof(FTP_ClientHandle_t));
         newClient->state = FTP_CONNECTED;
         newClient->clientRX = xConnectedSocket;
         newClient->clientTX = 0;
@@ -84,8 +84,8 @@ void FTP_task(void * params){
         FreeRTOS_setsockopt(newClient->clientRX, 0, FREERTOS_SO_RCVTIMEO, &xReceiveTimeOut, sizeof(xReceiveTimeOut));
         FreeRTOS_setsockopt(newClient->clientRX, 0, FREERTOS_SO_SNDTIMEO, &xReceiveTimeOut, sizeof(xReceiveTimeOut));
 
-        //create the terminal handle with the FTP_CLIENT_HANDLE as the port, and disable text echo
-        TERMINAL_HANDLE * term = TERM_createNewHandle(print, (void *) newClient, 0, &FTP_cmdListHead, FTP_errorPrinter, "FTP");
+        //create the terminal handle with the FTP_ClientHandle_t as the port, and disable text echo
+        TERMINAL_HANDLE * term = TERM_createNewHandle(FTP_print, (void *) newClient, 0, &FTP_cmdListHead, FTP_errorPrinter, "FTP");
         if(term == NULL){
             FreeRTOS_closesocket(xConnectedSocket);
             vPortFree(newClient);
@@ -141,7 +141,7 @@ static void FTP_runLine(TERMINAL_HANDLE * handle, char * line, uint16_t length){
 }
 
 //TTerm compatible print function to send data to the client
-static uint32_t print(void * port, char * format, ...){
+static uint32_t FTP_print(void * port, char * format, ...){
     va_list arg;
     va_start(arg, format);
 
@@ -157,7 +157,7 @@ static uint32_t print(void * port, char * format, ...){
     if(length < 0) length = 0;
     if(length >= FTP_PRINT_BUFFER_SIZE) length = FTP_PRINT_BUFFER_SIZE - 1;
 
-    if(length > 0) FreeRTOS_send(((FTP_CLIENT_HANDLE *) port)->clientRX, buff, length, 0);
+    if(length > 0) FreeRTOS_send(((FTP_ClientHandle_t *) port)->clientRX, buff, length, 0);
 
     vPortFree(buff);
 
@@ -167,7 +167,7 @@ static uint32_t print(void * port, char * format, ...){
 static void FTP_clientTask(void *pvParameters){
     //convert the parameter pointer back to the correct types
     TERMINAL_HANDLE * handle = (TERMINAL_HANDLE *) pvParameters;
-    FTP_CLIENT_HANDLE * client = (FTP_CLIENT_HANDLE *) handle->port;
+    FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
     //initialise the current working directory path
     client->cwdPath = pvPortMalloc(2);
@@ -183,7 +183,7 @@ static void FTP_clientTask(void *pvParameters){
         COMMS_eventHook(FTP_CLIENT_CONNECTED);
 
         //print the welcome message
-        print((void*) client, "220 Fibernet FTP server ready\r\n");
+        FTP_print((void*) client, "220 Fibernet FTP server ready\r\n");
 
         //loop as long as the client is connected and hasn't sent QUIT
         while(client->state != FTP_DISCONNECTED){
@@ -273,7 +273,7 @@ unsigned FTP_sendAll(Socket_t socket, const uint8_t * data, size_t length){
  */
 
 //opens the data socket to the client, with the parameters specified in the PORT command
-unsigned FTP_openTranferSocket(FTP_CLIENT_HANDLE * client){
+unsigned FTP_openTranferSocket(FTP_ClientHandle_t * client){
     if(client->clientTX != 0) return pdFALSE; //socket is already open
 
     uint8_t attempt = 0;
@@ -313,7 +313,7 @@ unsigned FTP_openTranferSocket(FTP_CLIENT_HANDLE * client){
 }
 
 //closes the data socket, if one is opened. Any data still queued is sent before the connection is closed
-void FTP_closeTranferSocket(FTP_CLIENT_HANDLE * client){
+void FTP_closeTranferSocket(FTP_ClientHandle_t * client){
     if(client->clientTX == 0) return; //the socket is already closed
     FreeRTOS_shutdown(client->clientTX, FREERTOS_SHUT_RDWR);
 

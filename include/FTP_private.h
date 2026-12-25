@@ -28,15 +28,15 @@ typedef struct{
     struct freertos_sockaddr clientAddr;
     char * cwdPath;
 
-}FTP_CLIENT_HANDLE;
+}FTP_ClientHandle_t;
 
 //adds the FTP commands to the command list the clients' terminals run on
 void FTP_registerCommands(TermCommandDescriptor * head);
 
 //opens the data socket to the client, with the parameters specified in the PORT command
-unsigned FTP_openTranferSocket(FTP_CLIENT_HANDLE * client);
+unsigned FTP_openTranferSocket(FTP_ClientHandle_t * client);
 //closes the data socket, if one is opened. Any data still queued is sent before the connection is closed
-void FTP_closeTranferSocket(FTP_CLIENT_HANDLE * client);
+void FTP_closeTranferSocket(FTP_ClientHandle_t * client);
 //sends all of the data, retrying as long as the client takes some of it. Returns pdFALSE if the transfer failed
 unsigned FTP_sendAll(Socket_t socket, const uint8_t * data, size_t length);
 

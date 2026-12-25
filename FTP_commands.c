@@ -51,7 +51,7 @@ static uint8_t FTP_USER(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
         return TERM_CMD_EXIT_SUCCESS;
     }
 
-    FTP_CLIENT_HANDLE * client = (FTP_CLIENT_HANDLE *) handle->port;
+    FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
     //store the username until we get the PASS command
     char * tempUsr = pvPortMalloc(strlen(args[0]) + 1);
@@ -75,7 +75,7 @@ static uint8_t FTP_USER(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
  * It requires the USER verb to be sent beforehand
  */
 static uint8_t FTP_PASS(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
-    FTP_CLIENT_HANDLE * client = (FTP_CLIENT_HANDLE *) handle->port;
+    FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
     if(argCount != 1 || client->currUSRBuffer == 0){
         ttprintf("503 Send USER first\r\n");
         client->privilegeLevel = FTP_PERMISSION_NONE;
@@ -131,7 +131,7 @@ static uint8_t FTP_NOOP(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
  * ends the session, the client task closes the connection
  */
 static uint8_t FTP_QUIT(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
-    FTP_CLIENT_HANDLE * client = (FTP_CLIENT_HANDLE *) handle->port;
+    FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
     ttprintf("221 Bye\r\n");
     client->state = FTP_DISCONNECTED;
     return TERM_CMD_EXIT_SUCCESS;
@@ -142,7 +142,7 @@ static uint8_t FTP_QUIT(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
  * prints the current working directory
  */
 static uint8_t FTP_PWD(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
-    FTP_CLIENT_HANDLE * client = (FTP_CLIENT_HANDLE *) handle->port;
+    FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
     ttprintf("257 \"%s\"\r\n", client->cwdPath);
     return TERM_CMD_EXIT_SUCCESS;
 }
@@ -208,7 +208,7 @@ static uint8_t FTP_PORTCMD(TERMINAL_HANDLE * handle, uint8_t argCount, char ** a
     }
 
     //update the parameters of the client handle
-    FTP_CLIENT_HANDLE * client = (FTP_CLIENT_HANDLE *) handle->port;
+    FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
     client->clientAddr.sin_port = FreeRTOS_htons((numbers[4] * 256) + numbers[5]);
     client->clientAddr.sin_addr = FreeRTOS_inet_addr_quick(numbers[0], numbers[1], numbers[2], numbers[3]);
 
@@ -225,7 +225,7 @@ static uint8_t FTP_LIST(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
     size_t currPacketLength = 0;
     unsigned sendOk = pdTRUE;
 
-    FTP_CLIENT_HANDLE * client = (FTP_CLIENT_HANDLE *) handle->port;
+    FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
     if(buffer == NULL || fno == NULL){
         vPortFree(buffer);
@@ -312,7 +312,7 @@ static uint8_t FTP_CWD(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args)
         return TERM_CMD_EXIT_SUCCESS;
     }
 
-    FTP_CLIENT_HANDLE * client = (FTP_CLIENT_HANDLE *) handle->port;
+    FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
     //reassemble the argument string, as FTP doesn't use ""
     FTP_joinArgs(argCount, args);
@@ -326,7 +326,7 @@ static uint8_t FTP_CWD(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args)
     if(res == FR_OK){
         f_closedir(&temp);
 
-        //update the cwd Path in the FTP_CLIENT_HANDLE
+        //update the cwd Path in the FTP_ClientHandle_t
         vPortFree(client->cwdPath);
         client->cwdPath = newCWD;
 
@@ -350,7 +350,7 @@ static uint8_t FTP_CDUP(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
         return TERM_CMD_EXIT_SUCCESS;
     }
 
-    FTP_CLIENT_HANDLE * client = (FTP_CLIENT_HANDLE *) handle->port;
+    FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
     //assuming that the parent directory always exists, just check if we actually went back one
     if(FS_dirUp(client->cwdPath) == 0){
@@ -376,7 +376,7 @@ static uint8_t FTP_RETR(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
     UINT numRead;
     unsigned sendOk = pdTRUE;
 
-    FTP_CLIENT_HANDLE * client = (FTP_CLIENT_HANDLE *) handle->port;
+    FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
     //reassemble argument string
     FTP_joinArgs(argCount, args);
@@ -438,7 +438,7 @@ static uint8_t FTP_FLASH(TERMINAL_HANDLE * handle, uint8_t argCount, char ** arg
         return TERM_CMD_EXIT_SUCCESS;
     }
 
-    FTP_CLIENT_HANDLE * client = (FTP_CLIENT_HANDLE *) handle->port;
+    FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
     //reassemble argument string and resolve it like the other file commands do
     FTP_joinArgs(argCount, args);
@@ -480,7 +480,7 @@ static uint8_t FTP_STOR(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
     UINT numWritten;
     unsigned receiveOk = pdTRUE;
 
-    FTP_CLIENT_HANDLE * client = (FTP_CLIENT_HANDLE *) handle->port;
+    FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
     //reassemble argument string
     FTP_joinArgs(argCount, args);
@@ -569,7 +569,7 @@ static uint8_t FTP_RMD(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args)
     FRESULT res;
     DIR dir;
 
-    FTP_CLIENT_HANDLE * client = (FTP_CLIENT_HANDLE *) handle->port;
+    FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
     FILINFO * fno = pvPortMalloc(sizeof(FILINFO));
     if(fno == NULL){
@@ -629,7 +629,7 @@ static uint8_t FTP_MKD(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args)
     FRESULT res;
     DIR dir;
 
-    FTP_CLIENT_HANDLE * client = (FTP_CLIENT_HANDLE *) handle->port;
+    FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
     //reassemble argument string
     FTP_joinArgs(argCount, args);
@@ -670,7 +670,7 @@ static uint8_t FTP_DELE(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
 
     FRESULT res;
 
-    FTP_CLIENT_HANDLE * client = (FTP_CLIENT_HANDLE *) handle->port;
+    FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
 
     //reassemble argument string
     FTP_joinArgs(argCount, args);

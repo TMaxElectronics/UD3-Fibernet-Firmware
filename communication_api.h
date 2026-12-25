@@ -14,10 +14,10 @@
 #include "cybtldr_utils.h"
 
 /* Function declarations */
-int OpenConnection(void);
-int CloseConnection(void);
-int ReadData(uint8_t* rdData, int byteCnt);
-int WriteData(uint8_t* wrData, int byteCnt);
+int BOOT_commOpen(void);
+int BOOT_commClose(void);
+int BOOT_commRead(uint8_t* rdData, int byteCnt);
+int BOOT_commWrite(uint8_t* wrData, int byteCnt);
 
 #endif
 

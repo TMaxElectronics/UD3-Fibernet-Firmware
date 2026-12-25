@@ -18,7 +18,7 @@
 
 
 /*******************************************************************************
-* Function Name: OpenConnection
+* Function Name: BOOT_commOpen
 ********************************************************************************
 *
 * Summary:
@@ -32,7 +32,7 @@
 *
 *
 *******************************************************************************/
-int OpenConnection(void)
+int BOOT_commOpen(void)
 {
 	//UART_Start();
 	return(CYRET_SUCCESS);
@@ -40,7 +40,7 @@ int OpenConnection(void)
 
 
 /*******************************************************************************
-* Function Name: CloseConnection
+* Function Name: BOOT_commClose
 ********************************************************************************
 *
 * Summary:
@@ -54,14 +54,14 @@ int OpenConnection(void)
 *
 *
 *******************************************************************************/
-int CloseConnection(void)
+int BOOT_commClose(void)
 {
 	//UART_Stop();
 	return(CYRET_SUCCESS);
 }
 
 /*******************************************************************************
-* Function Name: WriteData
+* Function Name: BOOT_commWrite
 ********************************************************************************
 *
 * Summary:
@@ -76,7 +76,7 @@ int CloseConnection(void)
 *
 *
 *******************************************************************************/
-int WriteData(uint8_t* wrData, int byteCnt)
+int BOOT_commWrite(uint8_t* wrData, int byteCnt)
 {
     SERIAL_queBuffer(wrData, byteCnt, 0);
 	return(CYRET_SUCCESS);
@@ -84,7 +84,7 @@ int WriteData(uint8_t* wrData, int byteCnt)
 
 
 /*******************************************************************************
-* Function Name: ReadData
+* Function Name: BOOT_commRead
 ********************************************************************************
 *
 * Summary:
@@ -99,7 +99,7 @@ int WriteData(uint8_t* wrData, int byteCnt)
 *
 *
 *******************************************************************************/
-int ReadData(uint8_t* rdData, int byteCnt)
+int BOOT_commRead(uint8_t* rdData, int byteCnt)
 {
     int bytesRead=0;
     uint32_t timeout = 400;

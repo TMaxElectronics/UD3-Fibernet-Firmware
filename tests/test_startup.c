@@ -58,7 +58,7 @@ static void boot(void){
     memcpy(MAC_ADDRESS, DEFAULT_MAC, 6);
     rtos_schedulerState = taskSCHEDULER_NOT_STARTED;
     heap_fill = 0;
-    startServices();
+    STARTUP_init();
     heap_fill = 0xa5;
     rtos_schedulerState = taskSCHEDULER_RUNNING;
     rtos_onDelay = onDelay;
@@ -186,7 +186,7 @@ static void startWithConfig(const char * config){
 TEST(config_static_addresses){
     startWithConfig("[network]\r\ndhcp = false\r\nip = 192.168.1.50 ; comment\r\nnetmask = 255.255.0.0\r\n"
                     "gateway = 192.168.1.1\r\ndns = 8.8.8.8\r\n[com]\r\nbaudrate = 1000000\r\n");
-    CHECK_EQ(DHCP_enabled(), pdFALSE);
+    CHECK_EQ(NETCFG_isDhcpEnabled(), pdFALSE);
     CHECK_EQ(net_ip, IP("192.168.1.50"));
     CHECK_EQ(net_mask, IP("255.255.0.0"));
     CHECK_EQ(net_gateway, IP("192.168.1.1"));
@@ -197,14 +197,14 @@ TEST(config_static_addresses){
 
 TEST(config_order_and_line_endings_do_not_matter){
     startWithConfig("[com]\nbaudrate=921600\n\n[network]\n# comment\nip=10.1.2.3\ndhcp=false");
-    CHECK_EQ(DHCP_enabled(), pdFALSE);
+    CHECK_EQ(NETCFG_isDhcpEnabled(), pdFALSE);
     CHECK_EQ(net_ip, IP("10.1.2.3"));
     CHECK_EQ(uart_baud, 921600);
 }
 
 TEST(config_dhcp_is_on_for_anything_but_false){
     startWithConfig("[network]\r\ndhcp = true\r\nip = 10.1.2.3\r\n");
-    CHECK_EQ(DHCP_enabled(), pdTRUE);
+    CHECK_EQ(NETCFG_isDhcpEnabled(), pdTRUE);
     CHECK_EQ(net_ip, IP("10.1.2.3"));               //the fallback
 }
 
@@ -215,18 +215,18 @@ TEST(config_unknown_keys_and_wrong_baudrates_are_ignored){
 }
 
 TEST(config_missing_file_uses_dhcp_and_raises_an_alarm){
-    DHCP_enable(pdFALSE);
+    NETCFG_setDhcpEnabled(pdFALSE);
     startWithConfig(NULL);
-    CHECK_EQ(DHCP_enabled(), pdTRUE);
+    CHECK_EQ(NETCFG_isDhcpEnabled(), pdTRUE);
     CHECK_EQ(alarmCount("FiberNet: No config file starting default"), 1);
     CHECK_EQ(net_initCount, 1);
 }
 
-XFAIL(config_wrong_line_does_not_turn_dhcp_on, "startupTask (startup.c) treats a line ini_parse() can't read like a "
+XFAIL(config_wrong_line_does_not_turn_dhcp_on, "STARTUP_task (startup.c) treats a line ini_parse() can't read like a "
       "missing config file: DHCP is switched on although the file says dhcp = false"){
     startWithConfig("[network]\r\ndhcp = false\r\nip = 10.1.2.3\r\nthis line has no equals sign\r\n");
     CHECK_EQ(net_ip, IP("10.1.2.3"));
-    CHECK_EQ(DHCP_enabled(), pdFALSE);
+    CHECK_EQ(NETCFG_isDhcpEnabled(), pdFALSE);
 }
 
 //------------------------------------------------------------------------------------------------------------- boot file
@@ -256,7 +256,7 @@ TEST(verify_reports_a_missing_file){
     CHECK_CONTAINS(uart_text, "\"/no.hex\" could not be found");
 }
 
-XFAIL(verify_rejects_a_file_without_end_record, "BL_verifyFile (startup.c, and the same function of the SD bootloader, "
+XFAIL(verify_rejects_a_file_without_end_record, "BL_verifyFile (Bootfile.c, and the same function of the SD bootloader, "
       "PIC32_SD_BL.X/newmain.c) doesn't require the end record: an upload cut off between two lines is \"valid\""){
     CHECK_CONTAINS(verify(HEX_PFM HEX_OK), "\"/fw.hex\" is invalid");
 }

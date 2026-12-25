@@ -19,20 +19,20 @@ TERMINAL_HANDLE * TERM_handle = NULL;
 //input that hasn't been processed yet
 static StreamBufferHandle_t streamRx;
 
-static void Term_task(void *pvParameters);
+static void FIBER_termTask(void *pvParameters);
 
 void FIBER_termInit(void){
     streamRx = xStreamBufferCreate(COMMS_TERM_STREAM_SIZE,1);
     TERM_handle = TERM_createNewHandle(SERIAL_termPrint, 0, 1, &TERM_defaultList, 0, "root");
     
-    xTaskCreate(Term_task, APP_TASK_TERM_NAME, APP_TASK_TERM_STACK, TERM_handle, APP_TASK_TERM_PRIO, NULL);
+    xTaskCreate(FIBER_termTask, APP_TASK_TERM_NAME, APP_TASK_TERM_STACK, TERM_handle, APP_TASK_TERM_PRIO, NULL);
 }
 
 void FIBER_termFeed(const uint8_t * data, uint16_t length){
     xStreamBufferSend(streamRx, data, length, 2);
 }
 
-static void Term_task(void *pvParameters){
+static void FIBER_termTask(void *pvParameters){
     TERMINAL_HANDLE * termPtr = pvParameters;
     uint8_t c;
     while(1){
@@ -41,7 +41,7 @@ static void Term_task(void *pvParameters){
     }
 }
 
-//Commands run inline in Term_task (TERM_startTaskPerCommand is off), so while one runs nothing else reads
+//Commands run inline in FIBER_termTask (TERM_startTaskPerCommand is off), so while one runs nothing else reads
 //streamRx: an interactive command (top, iotop, tte) reads its keys here. Escape sequences are decoded into
 //TTerm's key codes (_VT100_CURSOR_UP etc.), as TTerm does for its own input. Returns 0 after the timeout.
 //Other terminals (the FTP server) have no key input: they get CTRL_C at once, so a live view draws once and ends.

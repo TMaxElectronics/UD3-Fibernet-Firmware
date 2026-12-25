@@ -68,7 +68,7 @@
 #pragma config CP = OFF                 // Code Protect (Protection Disabled)
 
 int main( void ){
-    startServices();
+    STARTUP_init();
     
     vTaskStartScheduler();
 

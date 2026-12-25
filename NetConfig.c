@@ -34,14 +34,14 @@ static void storeIP(uint8_t * dst, const char * value){
     memcpy(dst, &ip, sizeof(ip));
 }
 
-static int handler(void* user, const char* section, const char* name, const char* value){
+static int NETCFG_iniHandler(void* user, const char* section, const char* name, const char* value){
     #define MATCH(s, n) strcmp(section, s) == 0 && strcmp(name, n) == 0
 
     if (MATCH("network", "dhcp")) {
         if(strcmp(value,"false")==0){
-            DHCP_enable(pdFALSE);
+            NETCFG_setDhcpEnabled(pdFALSE);
         }else{
-            DHCP_enable(pdTRUE);  
+            NETCFG_setDhcpEnabled(pdTRUE);  
         } 
     } else if (MATCH("network", "ip")) {
         //the addresses are only stored here, FreeRTOS_IPInit() applies them. With DHCP they are the fallback.
@@ -63,7 +63,7 @@ static int handler(void* user, const char* section, const char* name, const char
 }
 
 unsigned NETCFG_loadFile(const char * path){
-    return ini_parse(path, handler, NULL) == 0;
+    return ini_parse(path, NETCFG_iniHandler, NULL) == 0;
 }
 
 void NETCFG_setMacFromSerial(uint32_t serial){
@@ -83,11 +83,11 @@ void NETCFG_startStack(void){
     FreeRTOS_IPInit(IP_ADDRESS, NETMASK, GATEWAYIP, DNSIP, MAC_ADDRESS);
 }
 
-void DHCP_enable(uint8_t active){
+void NETCFG_setDhcpEnabled(uint8_t active){
     dhcpEnable = active;
 }
 
-uint8_t DHCP_enabled(){
+uint8_t NETCFG_isDhcpEnabled(){
     return dhcpEnable;
 }
 

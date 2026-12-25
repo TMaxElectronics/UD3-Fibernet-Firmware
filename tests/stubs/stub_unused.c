@@ -18,10 +18,10 @@ UNUSED(f_chdir)
 UNUSED(f_rename)
 
 //communication_api.c: the UART end of the bootloader connection
-UNUSED(OpenConnection)
-UNUSED(CloseConnection)
-UNUSED(ReadData)
-UNUSED(WriteData)
+UNUSED(BOOT_commOpen)
+UNUSED(BOOT_commClose)
+UNUSED(BOOT_commRead)
+UNUSED(BOOT_commWrite)
 
 //top, iotop and the editor tte only draw on the terminal
 __attribute__((weak)) int REGISTER_apps(void * list){ return 0xff; }

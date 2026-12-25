@@ -24,7 +24,7 @@ static struct freertos_sockaddr lastClient;
 static uint32_t clientLength = sizeof(lastClient);
 static volatile unsigned haveClient = pdFALSE;     //set once a host has sent us anything, until then lastClient is invalid
 static Socket_t dataSocket = NULL;
-static ConnStats ConnectionStats;
+static ConnStats_t ConnectionStats;
 
 //shortest MIN frame we can get: 3 header bytes, id, length, 4 byte crc, EOF
 #define MIN_FRAME_MIN_LENGTH 10
@@ -32,12 +32,12 @@ static ConnStats ConnectionStats;
 #define MIN_TRANSPORT_LENGTH_OFFSET 8
 
 void UDP_startTasks(void){
-    xTaskCreate(COMMS_udpDataHandler, APP_TASK_UDP_DATA_NAME, APP_TASK_UDP_DATA_STACK, NULL, APP_TASK_UDP_DATA_PRIO, NULL);
-    xTaskCreate(COMMS_udpDiscoverHandler, APP_TASK_UDP_DISCOVER_NAME, APP_TASK_UDP_DISCOVER_STACK, NULL, APP_TASK_UDP_DISCOVER_PRIO, NULL);
-    xTaskCreate(COMMS_statsHandler, APP_TASK_STATS_NAME, APP_TASK_STATS_STACK, NULL, APP_TASK_STATS_PRIO, NULL);
+    xTaskCreate(UDP_dataTask, APP_TASK_UDP_DATA_NAME, APP_TASK_UDP_DATA_STACK, NULL, APP_TASK_UDP_DATA_PRIO, NULL);
+    xTaskCreate(UDP_discoverTask, APP_TASK_UDP_DISCOVER_NAME, APP_TASK_UDP_DISCOVER_STACK, NULL, APP_TASK_UDP_DISCOVER_PRIO, NULL);
+    xTaskCreate(UDP_statsTask, APP_TASK_STATS_NAME, APP_TASK_STATS_STACK, NULL, APP_TASK_STATS_PRIO, NULL);
 }
 
-const ConnStats * UDP_getStats(void){
+const ConnStats_t * UDP_getStats(void){
     return &ConnectionStats;
 }
 
@@ -47,7 +47,7 @@ void UDP_countTxFrame(uint16_t length){
     ConnectionStats.txBytesLast += length;
 }
 
-void COMMS_statsHandler(void * params){
+void UDP_statsTask(void * params){
     
     while(1){
         ConnectionStats.rxDataRateLast = ConnectionStats.rxBytesLast * 2;
@@ -70,7 +70,7 @@ void COMMS_statsHandler(void * params){
     }
 }
 
-void COMMS_udpDataHandler(void * params){
+void UDP_dataTask(void * params){
     int32_t receivedDataLength;
     uint8_t * udpData = pvPortMalloc(COMMS_UDP_BUFFER_SIZE);
     struct freertos_sockaddr dataPort;
@@ -100,7 +100,7 @@ void COMMS_udpDataHandler(void * params){
             haveClient = pdTRUE;
 
             //do a quick check on the received data. If it is a valid min frame and has the transport bit set we can immediately forward it without checking anything
-            uint16_t length = min_checkUDPFrame(udpData, receivedDataLength);
+            uint16_t length = UDP_classifyFrame(udpData, receivedDataLength);
             ConnectionStats.rxPacketsTotal++;
             ConnectionStats.rxBytesLast += receivedDataLength;
 
@@ -122,7 +122,7 @@ void COMMS_udpDataHandler(void * params){
 	}
 }
 
-void COMMS_udpDiscoverHandler(void * params){
+void UDP_discoverTask(void * params){
     int32_t receivedDataLength;
     uint8_t * udpData = pvPortMalloc(COMMS_UDP_BUFFER_SIZE);
     struct freertos_sockaddr dataPort;
@@ -176,7 +176,7 @@ void UDP_sendToLastClient(uint8_t * data, uint16_t dataLength){
 }
 
 //quickly check if a received UDP packet is a min transport frame, a normal min frame or something entirely different (This does mean that min frames have to be aligned to a single UDP packet)
-uint16_t min_checkUDPFrame(uint8_t * data, int32_t length){
+uint16_t UDP_classifyFrame(uint8_t * data, int32_t length){
     if(length < MIN_FRAME_MIN_LENGTH) return MIN_FRAME_INVALID;
     if(data[0] != 0xaa || data[1] != 0xaa || data[2] != 0xaa) return MIN_FRAME_INVALID;
     if(data[3] & 0x80U){

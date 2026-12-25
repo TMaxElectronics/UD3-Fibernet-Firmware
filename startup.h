@@ -1,6 +1,6 @@
 #ifndef STARTUP_INC
 #define STARTUP_INC
 
-void startServices();
+void STARTUP_init();
 
 #endif

@@ -1,6 +1,6 @@
 /*
  * Boot.c with the Cypress bootloader host (cybtldr_*.c): flashing a .cyacd image to the UD3. The other end is a small
- * simulation of the UD3's bootloader behind WriteData() / ReadData() (communication_api.c isn't compiled: it reads the
+ * simulation of the UD3's bootloader behind BOOT_commWrite() / BOOT_commRead() (communication_api.c isn't compiled: it reads the
  * DMA registers).
  */
 #include <stdio.h>
@@ -60,10 +60,10 @@ static void answer(uint8_t status, const void * data, unsigned length){
     ud3.answerLength = 7 + length;
 }
 
-int OpenConnection(void){ return CYRET_SUCCESS; }
-int CloseConnection(void){ return CYRET_SUCCESS; }
+int BOOT_commOpen(void){ return CYRET_SUCCESS; }
+int BOOT_commClose(void){ return CYRET_SUCCESS; }
 
-int WriteData(uint8_t * packet, int length){
+int BOOT_commWrite(uint8_t * packet, int length){
     CHECK_EQ(SERIAL_isRawMode(), 1);
     lastWritten = packet;
     lastWrittenAt = rtos_ticks;
@@ -124,7 +124,7 @@ int WriteData(uint8_t * packet, int length){
     return CYRET_SUCCESS;
 }
 
-int ReadData(uint8_t * data, int length){
+int BOOT_commRead(uint8_t * data, int length){
     if(ud3.answerLength < length){
         rtos_ticks += 400;
         return CYRET_ERR_COMM_MASK;
@@ -328,7 +328,7 @@ XFAIL(flash_of_another_file_leaves_the_ud3_alone, "BOOT_flashUD3 (Boot.c) sends 
 }
 
 XFAIL(exit_command_is_sent_before_its_buffer_is_freed, "CyBtldr_EndBootloadOperation (cybtldr_api.c) frees the packet right "
-      "after WriteData(), which only queues the pointer (SERIAL_queBuffer, freeAfterSend 0): the DMA still reads it"){
+      "after BOOT_commWrite(), which only queues the pointer (SERIAL_queBuffer, freeAfterSend 0): the DMA still reads it"){
     imageStart("\r\n");
     flash();
     CHECK(heap_freedAt(lastWritten) > lastWrittenAt);
@@ -353,7 +353,7 @@ TEST(boot_command){
     CHECK_CONTAINS(command("boot /no\r"), "Can't open \"/no\"");
 }
 
-XFAIL(boot_command_in_a_directory, "CMD_boot (Boot.c; CMD_verify in startup.c as well) doesn't resolve the name against "
+XFAIL(boot_command_in_a_directory, "CMD_boot (Boot.c; CMD_verify in Bootfile.c as well) doesn't resolve the name against "
       "the terminal's working directory, unlike cat, cd and the FTP commands"){
     imageStart("\r\n");
     fs_addDir("/fw");

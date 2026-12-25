@@ -18,7 +18,7 @@
 #define TERM_ENABLE_STARTUP_TEXT
 
 //TERM_startTaskPerCommand stays off: RAM is tight and Fibernet's commands are not written for it. Commands run
-//inline in the task that feeds the terminal (Term_task); interactive apps (top, iotop, tte) read their keys with
+//inline in the task that feeds the terminal (FIBER_termTask); interactive apps (top, iotop, tte) read their keys with
 //FIBER_termGetKey (FiberTerm.c). The FTP server calls its commands directly (FTP.c).
 
 //Working directory and the file commands (cat, ls, cd, mkdir) on the SD card

@@ -31,7 +31,7 @@ typedef enum{
     FS_CARD_REMOVED = 9,
     FTP_CLIENT_CONNECTED = 10,
     FTP_CLIENT_DISCONNECTED = 11,
-}Event;
+}Event_t;
 
 typedef struct{
     uint8_t level;
@@ -39,7 +39,7 @@ typedef struct{
 }__attribute__((packed)) MIN_ALARM_PAYLOAD_DESCRIPTOR;
 
 void COMMS_init();
-void COMMS_eventHook(Event evt);
+void COMMS_eventHook(Event_t evt);
 void COMMS_pushAlarm(uint8_t level, char* message, int32_t value);
 uint8_t CMD_testAlarm(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args);
 #endif

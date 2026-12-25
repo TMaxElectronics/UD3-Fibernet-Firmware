@@ -101,10 +101,10 @@ BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult){
     }
     
     CyBtldr_CommunicationsData comm1;
-    comm1.OpenConnection = &OpenConnection;
-	comm1.CloseConnection = &CloseConnection;
-	comm1.ReadData = &ReadData;
-	comm1.WriteData =&WriteData;
+    comm1.OpenConnection = &BOOT_commOpen;
+	comm1.CloseConnection = &BOOT_commClose;
+	comm1.ReadData = &BOOT_commRead;
+	comm1.WriteData =&BOOT_commWrite;
 	comm1.MaxTransferSize =255;
     
     if(err==CYRET_SUCCESS){

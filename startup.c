@@ -32,9 +32,9 @@
 #include "LED.h"
 #include "Board.h"
 
-static void startupTask();
+static void STARTUP_task();
 
-void startServices(){
+void STARTUP_init(){
     BL_captureExitCode();
     
     BOARD_init();
@@ -50,13 +50,13 @@ void startServices(){
     xTaskCreate(FS_task, APP_TASK_FS_NAME, APP_TASK_FS_STACK, NULL, APP_TASK_FS_PRIO, NULL);
     //TODO optimize stack usage and figure out why it needs to be this large
     
-    xTaskCreate(startupTask, APP_TASK_STARTUP_NAME, APP_TASK_STARTUP_STACK, NULL, APP_TASK_STARTUP_PRIO, NULL);
+    xTaskCreate(STARTUP_task, APP_TASK_STARTUP_NAME, APP_TASK_STARTUP_STACK, NULL, APP_TASK_STARTUP_PRIO, NULL);
 }
 
 
 
 //wait for the UD3 to boot so we can get the id and calculate our mac address
-static void startupTask(void * params){
+static void STARTUP_task(void * params){
     
     vTaskDelay(pdMS_TO_TICKS(STARTUP_CONFIG_DELAY_MS));
     
@@ -70,7 +70,7 @@ static void startupTask(void * params){
     }
     if(flag != 0){
         COMMS_pushAlarm(ALARM_PRIO_WARN, "FiberNet: No config file starting default", ALARM_NO_VALUE);
-        DHCP_enable(pdTRUE);
+        NETCFG_setDhcpEnabled(pdTRUE);
     }
 
     COMMS_pushAlarm(ALARM_PRIO_INFO, "FiberNet: is waiting for ID", ALARM_NO_VALUE);

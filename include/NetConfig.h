@@ -12,8 +12,8 @@
 //(the lines that can be parsed are applied anyway)
 unsigned NETCFG_loadFile(const char * path);
 
-void DHCP_enable(uint8_t active);
-uint8_t DHCP_enabled();
+void NETCFG_setDhcpEnabled(uint8_t active);
+uint8_t NETCFG_isDhcpEnabled();
 
 //The MAC address: de:ad plus the four bytes of the UD3's serial number. Ignored once the IP stack is running
 void NETCFG_setMacFromSerial(uint32_t serial);

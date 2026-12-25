@@ -18,9 +18,9 @@
 #define MSS ((int) ipconfigTCP_MSS)
 
 //---- called by FTP.c, recorded here
-static Event events[8];
+static Event_t events[8];
 static unsigned eventCount;
-void COMMS_eventHook(Event event){ events[eventCount++] = event; }
+void COMMS_eventHook(Event_t event){ events[eventCount++] = event; }
 
 static char flashedPath[300];
 static unsigned flashCount;

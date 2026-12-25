@@ -20,6 +20,8 @@ FW       := min FiberComms startup ini THex System FTP FS Boot cybtldr_api cybtl
             utilH_build TTerm TTerm_AC TTerm_cmd TTerm_cwd
 # test_min.c brings its own handlers instead of FiberComms.c
 FW_min   := min
+# test_ftp.c records what FTP.c calls in FiberComms.c and Boot.c
+FW_ftp   := $(filter-out min FiberComms Boot startup,$(FW))
 
 AREAS := $(patsubst test_%.c,%,$(wildcard test_*.c))
 # ------------------------------------------------------------------------------

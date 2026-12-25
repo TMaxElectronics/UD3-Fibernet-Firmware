@@ -13,7 +13,7 @@
 #include "min.h"
 #include "min_id.h"
 #include "startup.h"
-#include "UART.h"
+#include "SerialLink.h"
 #include "FreeRTOS_DHCP.h"
 
 extern ConnStats ConnectionStats;
@@ -116,7 +116,7 @@ TEST(udp_invalid_packet_is_ignored){
 TEST(udp_nothing_reaches_the_uart_while_flashing){
     MinFrame transport = minFrame_transport(20, 5, "abc", 3), plain = minFrame_plain(20, "abc", 3);
     setup();
-    UART_bootloader = pdTRUE;
+    uart_setRawMode(1);
     datagram(transport.data, transport.length);
     datagram(plain.data, plain.length);
     runDataHandler();

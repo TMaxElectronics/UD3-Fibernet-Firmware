@@ -13,7 +13,7 @@
 #include "FTP.h"
 #include "FS.h"
 #include "Boot.h"
-#include "UART.h"
+#include "SerialLink.h"
 
 #define MSS ((int) ipconfigTCP_MSS)
 
@@ -47,7 +47,7 @@ static void checkOrder(Socket_t socket, const char * data, size_t length){
 //runs FTP_task until it waits for a connection. The first run and the first terminal allocate the command lists
 static void startServer(void){
     task_call(FTP_task, NULL);
-    TERM_createNewHandle(UART_termPrint, NULL, 0, &TERM_defaultList, NULL, "x");
+    TERM_createNewHandle(SERIAL_termPrint, NULL, 0, &TERM_defaultList, NULL, "x");
     baseBlocks = heap_blocks();
 }
 //runs it again: it starts a task for every connection of net_accept()

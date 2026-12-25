@@ -14,7 +14,7 @@
 #include "TTerm.h"
 #include "TTerm_cwd.h"
 #include "util.h"
-#include "UART.h"
+#include "SerialLink.h"
 
 //----------------------------------------------------------------------------------------------------------- Intel HEX
 static uint32_t hex(THexFileInfo * info, const char * line, uint32_t * length, uint8_t * data){
@@ -149,7 +149,7 @@ static uint8_t showArguments(TERMINAL_HANDLE * handle, uint8_t count, char ** ar
 }
 static void openTerminal(void){
     heap_fill = 0;                                      //the heap after a reset
-    terminal = TERM_createNewHandle(UART_termPrint, NULL, 1, &TERM_defaultList, NULL, "root");
+    terminal = TERM_createNewHandle(SERIAL_termPrint, NULL, 1, &TERM_defaultList, NULL, "root");
     heap_fill = 0xa5;
     TERM_addCommand(showArguments, "args", "", 0, &TERM_defaultList);
     TERM_addCommand(showArguments, "argsLonger", "", 0, &TERM_defaultList);
@@ -254,7 +254,7 @@ TEST(terminal_file_commands){
 XFAIL(terminal_input_buffer_starts_empty, "TERM_createNewHandle (TTerm.c) doesn't clear inputBuffer: on a used heap the "
       "first line is mixed with old memory. Fibernet's terminal is created on the zeroed heap after a reset"){
     openTerminal();
-    terminal = TERM_createNewHandle(UART_termPrint, NULL, 1, &TERM_defaultList, NULL, "root");
+    terminal = TERM_createNewHandle(SERIAL_termPrint, NULL, 1, &TERM_defaultList, NULL, "root");
     checkArguments("args 1", "<1>");
 }
 

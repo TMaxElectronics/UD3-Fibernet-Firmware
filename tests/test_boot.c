@@ -13,7 +13,7 @@
 #include "stub_fs.h"
 #include "FiberComms.h"
 #include "min_id.h"
-#include "UART.h"
+#include "SerialLink.h"
 #include "Boot.h"
 #include "communication_api.h"
 #include "cybtldr_api.h"
@@ -64,7 +64,7 @@ int OpenConnection(void){ return CYRET_SUCCESS; }
 int CloseConnection(void){ return CYRET_SUCCESS; }
 
 int WriteData(uint8_t * packet, int length){
-    CHECK_EQ(UART_bootloader, pdTRUE);
+    CHECK_EQ(SERIAL_isRawMode(), 1);
     lastWritten = packet;
     lastWrittenAt = rtos_ticks;
     ud3.commands++;
@@ -176,7 +176,7 @@ static int flash(void){
     CHECK_EQ(BOOT_flashUD3("/fw.cyacd", &result), BOOT_RESULT_DONE);
     CHECK_EQ(heap_blocks(), blocks);
     CHECK_EQ(fs_openFiles(), 0);
-    CHECK_EQ(UART_bootloader, pdFALSE);
+    CHECK_EQ(SERIAL_isRawMode(), 0);
     return result;
 }
 
@@ -328,7 +328,7 @@ XFAIL(flash_of_another_file_leaves_the_ud3_alone, "BOOT_flashUD3 (Boot.c) sends 
 }
 
 XFAIL(exit_command_is_sent_before_its_buffer_is_freed, "CyBtldr_EndBootloadOperation (cybtldr_api.c) frees the packet right "
-      "after WriteData(), which only queues the pointer (UART_queBuffer, freeAfterSend 0): the DMA still reads it"){
+      "after WriteData(), which only queues the pointer (SERIAL_queBuffer, freeAfterSend 0): the DMA still reads it"){
     imageStart("\r\n");
     flash();
     CHECK(heap_freedAt(lastWritten) > lastWrittenAt);

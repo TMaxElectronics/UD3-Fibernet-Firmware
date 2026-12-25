@@ -8,10 +8,11 @@
 #define UNUSED(NAME) __attribute__((weak)) void NAME(void){ FAIL(#NAME "() is not part of the tests"); }
 
 //FS_task: SD card driver
-UNUSED(SPI_createHandle)
 UNUSED(SPI_init)
 UNUSED(disk_setSPIHandle)
 UNUSED(disk_initialize)
+UNUSED(disk_uninitialize)
+UNUSED(xTaskGetCurrentTaskHandle)
 UNUSED(f_mount)
 UNUSED(f_chdir)
 UNUSED(f_rename)

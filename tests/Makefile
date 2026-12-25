@@ -10,8 +10,8 @@
 # as an error, so that the mark gets removed (XFAIL(...) -> TEST(...)) together with the fix.
 
 # ---- where the firmware files are: the only part to adapt when files move ----
-FW_DIRS  := .. ../FatFs ../THex ../ModulesGlue ../apps ../Modules/TTerm/Core
-FW_INC   := .. ../include ../THex/include ../FatFs/include ../apps ../FreeRTOS/Core/include \
+FW_DIRS  := .. ../THex ../ModulesGlue ../apps ../Modules/TTerm/Core
+FW_INC   := .. ../include ../THex/include ../apps ../FreeRTOS/Core/include \
             ../FreeRTOS/TCPIP/include ../FreeRTOS/TCPIP/portable/Compiler/GCC \
             $(wildcard ../Modules/*/include) ../Modules/TTerm/Core/include ../Modules/TTerm/apps/include
 

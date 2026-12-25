@@ -37,6 +37,13 @@ extern volatile struct{ unsigned RA0 : 1; } PORTAbits;
 #define _ODCB_ODCB3_MASK    0x0008
 #define _DMACON_ON_MASK     0x8000
 
+//the user's driver libraries (Modules/Pic32DMA, Pic32Spi, Pic32Timer) choose their code by the registers that exist.
+//Only their headers are compiled here: the four DMA channels of the PIC32MX270F256B
+#define DCH0CON DCH0CON
+#define DCH1CON DCH1CON
+#define DCH2CON DCH2CON
+#define DCH3CON DCH3CON
+
 uint32_t _CP0_GET_COUNT(void);
 
 //memory map of the PIC32MX270F256B, from XC32 v2.41 (proc/p32mx270f256b.h)

@@ -4,7 +4,8 @@
 #include <xc.h>
 #include "test.h"
 #include "FreeRTOS.h"
-#include "UART.h"
+#include "SerialLink.h"
+#include "Timer.h"
 #include "LAN9250.h"
 #include "LED.h"
 #include "ConfigPerformance.h"
@@ -22,15 +23,20 @@ unsigned uart_flushes = 0;
 char uart_text[65536];
 static size_t textLength = 0;
 
-volatile uint8_t UART_bootloader = pdFALSE;
+static unsigned rawMode = 0;
 
 void uart_clearText(void){ textLength = 0; uart_text[0] = 0; }
+void uart_setRawMode(unsigned on){ rawMode = on; }
 
-void UART_init(uint32_t baud, volatile uint32_t * txPin, uint8_t rxPin){}
-void UART_setBaud(uint64_t baud){ uart_baud = baud; }
-void UART_flush(){ uart_flushes++; }
+void SERIAL_init(uint32_t baud, volatile uint32_t * txPin, uint8_t rxPin){}
+void SERIAL_setBaud(uint32_t baud){ uart_baud = baud; }
 
-void UART_queBuffer(uint8_t * data, uint32_t length, unsigned freeAfterSend){
+//entering and leaving raw mode throw away what was received: counted as flushes
+void SERIAL_enterRawMode(){ rawMode = 1; uart_flushes++; }
+void SERIAL_leaveRawMode(){ rawMode = 0; uart_flushes++; }
+unsigned SERIAL_isRawMode(){ return rawMode; }
+
+void SERIAL_queBuffer(uint8_t * data, uint32_t length, unsigned freeAfterSend){
     if(uart_queuedCount == 64) FAIL("too much data for the UART");
     UartBuffer * buffer = &uart_queued[uart_queuedCount++];
     if(length > sizeof(buffer->data)) FAIL("UART buffer of %u bytes", length);
@@ -47,9 +53,9 @@ static uint32_t print(const char * format, va_list arg){
     return length;
 }
 #define PRINT() va_list arg; va_start(arg, format); uint32_t length = print(format, arg); va_end(arg); return length
-uint32_t UART_print(char * format, ...){ PRINT(); }
-uint32_t UART_printDebug(char * format, ...){ PRINT(); }
-uint32_t UART_termPrint(void * port, char * format, ...){ PRINT(); }
+uint32_t SERIAL_print(char * format, ...){ PRINT(); }
+uint32_t SERIAL_printDebug(char * format, ...){ PRINT(); }
+uint32_t SERIAL_termPrint(void * port, char * format, ...){ PRINT(); }
 
 //------------------------------------------------------------------------------------------------------ LAN9250 and LEDs
 unsigned eth_linkUp = 1;
@@ -63,6 +69,15 @@ void LED_minPacketReceivedHook(){ led_minPackets++; }
 void LED_setWaitingForID(unsigned waiting){ led_waitingForID = waiting; }
 
 //--------------------------------------------------------------------------------------------------------- other hardware
+//the run time counter of "top": timer 2/3 through Modules/Pic32Timer
+unsigned timer_number = 0, timer_32Bit = 0, timer_prescaler = 0, timer_enabled = 0;
+TimerHandle_t * Tmr_init(uint32_t timerNumber, uint32_t enable32BitMode){
+    timer_number = timerNumber; timer_32Bit = enable32BitMode;
+    return (TimerHandle_t *) &timer_number;
+}
+void TMR_setPrescaler(TimerHandle_t * handle, uint32_t scaler){ timer_prescaler = scaler; }
+void TMR_setEnabled(TimerHandle_t * handle, uint32_t enabled){ timer_enabled = enabled; }
+
 void vHardwareConfigurePerformance(void){}
 void vHardwareUseMultiVectoredInterrupts(void){}
 void __pic32_software_reset(void){ FAIL("reset"); }

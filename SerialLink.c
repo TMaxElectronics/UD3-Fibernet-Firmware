@@ -30,6 +30,12 @@
 //received bytes are handed to MIN in chunks of this size
 #define SERIAL_RX_CHUNK_SIZE 32
 
+//Priorities of the two DMA channels of the UART (3 is the highest). Receiving comes first: a byte that is not
+//taken out of the UART in time is lost, a byte that is sent a little later is not. This is the order the firmware
+//had before it used the libraries (receive above transmit); the library's own order is receive 1, transmit 2
+#define SERIAL_RX_DMA_PRIORITY 3
+#define SERIAL_TX_DMA_PRIORITY 0
+
 //longest text a single print call can produce, longer output is cut off
 #define SERIAL_PRINT_BUFFER_SIZE 512
 
@@ -77,6 +83,15 @@ void SERIAL_init(uint32_t baud, volatile uint32_t* TXPinReg, uint8_t RXPinReg){
 
     //don't restart the receive channel by itself after a DMA error (the library leaves this uninitialised)
     SERIAL_uart->rxDMAHandle->restartOnError = 0;
+
+    //The receive channel runs without interrupts, as it did before the libraries. The library switches on the
+    //abort and the address error interrupt, and its handler then sets the read position of the ring buffer to 0
+    //without the channel's write position following
+    DMA_setIRQEnabled(SERIAL_uart->rxDMAHandle->channelHandle, 0);
+    DMA_setInterruptConfig(SERIAL_uart->rxDMAHandle->channelHandle, -1, -1, -1, -1, -1, -1, 0, 0);
+
+    DMA_setChannelAttributes(SERIAL_uart->rxDMAHandle->channelHandle, -1, -1, -1, -1, SERIAL_RX_DMA_PRIORITY);
+    DMA_setChannelAttributes(SERIAL_uart->txDMAHandle, -1, -1, -1, -1, SERIAL_TX_DMA_PRIORITY);
 
     //The library also allocates a buffer of UART_BUFFERSIZE for its UART_printf, which is not used here (text
     //goes out in MIN frames). RAM is tight, so give it back. UART_printf must not be called on this handle.
@@ -126,7 +141,14 @@ static void SERIAL_receiveTask(void *pvParameters){
     while(1){
         //hand everything the DMA has received since the last pass to MIN (unless the bootloader reads the link)
         while(!(SERIAL_rawModeSeen = SERIAL_rawMode)){
-            uint32_t count = DMA_RB_read(SERIAL_uart->rxDMAHandle, chunk, sizeof(chunk));
+            //First see how much there is, then read no more than that. DMA_RB_read alone reads up to the DMA's
+            //write position as it is at that very moment, a few instructions before it loads the byte. This way
+            //every byte has been in the buffer for the time of a function call before it is read
+            uint32_t pending = DMA_RB_available(SERIAL_uart->rxDMAHandle);
+            if(pending == 0) break;
+            if(pending > sizeof(chunk)) pending = sizeof(chunk);
+
+            uint32_t count = DMA_RB_read(SERIAL_uart->rxDMAHandle, chunk, pending);
             if(count == 0) break;
             min_poll(COMMS_UART, chunk, count);
         }

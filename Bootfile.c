@@ -16,6 +16,11 @@
 #include "System.h"
 #include "THex.h"
 
+//f_gets (RtosFs with FF_LFN_UNICODE 2 and FF_STRF_ENCODE 3) stops this many bytes before the end of its buffer, to
+//have room for a whole UTF-8 sequence. Without the margin the longest record is read in two parts
+#define BL_FGETS_MARGIN 4
+#define BL_LINE_BUFFER_SIZE (THEX_LINE_BUFFER_SIZE + BL_FGETS_MARGIN)
+
 //the bootloader's exit code (not static: the host tests set it)
 uint32_t BL_result;
 
@@ -84,7 +89,8 @@ uint8_t CMD_verify(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
 
 unsigned BL_verifyFile(FIL * file, TERMINAL_HANDLE * handle){
     unsigned ret = 1;
-    char * buff = pvPortMalloc(THEX_LINE_BUFFER_SIZE);
+    unsigned endRecordFound = 0;
+    char * buff = pvPortMalloc(BL_LINE_BUFFER_SIZE);
     THexFileInfo * fileInfo = pvPortMalloc(sizeof(THexFileInfo));
     if(buff == NULL || fileInfo == NULL){
         vPortFree(buff);
@@ -94,16 +100,19 @@ unsigned BL_verifyFile(FIL * file, TERMINAL_HANDLE * handle){
     memset(fileInfo, 0, sizeof(THexFileInfo));
     
     uint32_t fileLength = f_size(file);
-    if(fileLength == 0) fileLength = 1;    //an empty file is "valid", just avoid the division by zero
+    if(fileLength == 0) fileLength = 1;    //avoid the division by zero
     uint32_t totalRead = 0;
     uint8_t perc = 0;
     uint8_t percTenth;
     uint8_t lastPerc = 0;
     TERM_sendVT100Code(handle, _VT100_CURSOR_DISABLE, 0);
     
-    while(f_gets(buff, THEX_LINE_BUFFER_SIZE, file) != 0){
+    while(f_gets(buff, BL_LINE_BUFFER_SIZE, file) != 0){
         THexResult_t res = THEX_parseString(fileInfo, buff, 0, 0);
-        if(res == THEX_EOF) break;
+        if(res == THEX_EOF){
+            endRecordFound = 1;
+            break;
+        }
         
         totalRead += strlen(buff);
         perc = (totalRead * 100) / fileLength;
@@ -123,5 +132,7 @@ unsigned BL_verifyFile(FIL * file, TERMINAL_HANDLE * handle){
     
     vPortFree(buff);
     vPortFree(fileInfo);
-    return ret;
+    
+    //a file without the end record is not complete (an upload that was cut off between two lines)
+    return ret && endRecordFound;
 }

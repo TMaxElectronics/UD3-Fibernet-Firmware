@@ -268,13 +268,14 @@ TEST(verify_in_a_directory){
     CHECK_EQ(fs_openFiles(), 0);
 }
 
-XFAIL(verify_rejects_a_file_without_end_record, "BL_verifyFile (Bootfile.c, and the same function of the SD bootloader, "
-      "PIC32_SD_BL.X/newmain.c) doesn't require the end record: an upload cut off between two lines is \"valid\""){
+//an upload that was cut off between two lines. (The SD bootloader's own check, PIC32_SD_BL.X/newmain.c, still accepts it)
+TEST(verify_rejects_a_file_without_end_record){
     CHECK_CONTAINS(verify(HEX_PFM HEX_OK), "\"/fw.hex\" is invalid");
 }
+TEST(verify_rejects_an_empty_file){ CHECK_CONTAINS(verify(""), "\"/fw.hex\" is invalid"); }
 
-XFAIL(verify_accepts_records_of_64_bytes, "THEX_LINE_BUFFER_SIZE (THex.h) is 142, but f_gets() returns at most 4 "
-      "characters less than its buffer: a record of THEX_MAX_DATA (64) bytes is read in two parts and rejected"){
+//f_gets() returns at most 4 characters less than its buffer
+TEST(verify_accepts_records_of_64_bytes){
     char line[200] = ":40000000";
     for(int i = 0; i < 64; i++) strcat(line, "00");
     strcat(line, "C0\r\n");

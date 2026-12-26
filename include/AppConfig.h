@@ -32,11 +32,13 @@
 #define APP_TASK_ETH_PRIO           (tskIDLE_PRIORITY + 2)
 
 #define APP_TASK_UDP_DATA_NAME      "udpRecv"
-#define APP_TASK_UDP_DATA_STACK     (configMINIMAL_STACK_SIZE + 50)
+//(deepest call chain found in the disassembly: 592 bytes plus 132 for the context an interrupt saves)
+#define APP_TASK_UDP_DATA_STACK     (configMINIMAL_STACK_SIZE + 100)
 #define APP_TASK_UDP_DATA_PRIO      (tskIDLE_PRIORITY + 2)
 
 #define APP_TASK_UDP_DISCOVER_NAME  "udpDisc"
-#define APP_TASK_UDP_DISCOVER_STACK (configMINIMAL_STACK_SIZE + 50)
+//(512 bytes plus 132, with the snprintf of the discovery reply)
+#define APP_TASK_UDP_DISCOVER_STACK (configMINIMAL_STACK_SIZE + 100)
 #define APP_TASK_UDP_DISCOVER_PRIO  (tskIDLE_PRIORITY + 1)
 
 #define APP_TASK_STATS_NAME         "paCcount"

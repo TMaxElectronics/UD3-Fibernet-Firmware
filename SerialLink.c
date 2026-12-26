@@ -183,7 +183,7 @@ void SERIAL_sendStringImmediate(char * data, unsigned newLine){
     if(newLine) UART_sendString(SERIAL_uart, "\r\n");
 }
 
-//format the text and send it to the debug min ID, split into as many frames as needed
+//format the text and send it to the debug min ID (to the UD3 and to the PC, see COMMS_sendDebugText)
 static uint32_t SERIAL_vprintDebugFrames(const char * format, va_list arg){
     char * buff = pvPortMalloc(SERIAL_PRINT_BUFFER_SIZE);
     if(buff == NULL) return 0;
@@ -192,13 +192,7 @@ static uint32_t SERIAL_vprintDebugFrames(const char * format, va_list arg){
     if(length < 0) length = 0;
     if(length >= SERIAL_PRINT_BUFFER_SIZE) length = SERIAL_PRINT_BUFFER_SIZE - 1;
 
-    uint32_t sent = 0;
-    while(sent < length){
-        uint32_t chunk = length - sent;
-        if(chunk > MAX_PAYLOAD) chunk = MAX_PAYLOAD;
-        min_send_frame(COMMS_UART, MIN_ID_DEBUG, (uint8_t *) &buff[sent], chunk);
-        sent += chunk;
-    }
+    COMMS_sendDebugText(buff, length);
 
     vPortFree(buff);
     return length;

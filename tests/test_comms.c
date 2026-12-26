@@ -323,6 +323,87 @@ TEST(uart_frames_without_link_are_dropped){
     CHECK_EQ(heap_blocks(), blocksAfterInit);
 }
 
+//------------------------------------------------------------------------------------------------------- terminal output
+//the terminal's text goes to the UD3 and to the PC, as plain debug frames
+TEST(text_goes_to_the_ud3_and_to_the_client){
+    MinFrame frame = minFrame_plain(MIN_ID_DEBUG, "hello", 5);
+    setup();
+    Socket_t socket = connectClient();
+    COMMS_sendDebugText("hello", 5);
+    CHECK_EQ(uart_queuedCount, 1);
+    checkQueued(0, &frame);
+    CHECK_EQ(socket->sentCount, 1);
+    CHECK_EQ(socket->sent[0].length, frame.length);
+    CHECK_MEM(socket->tx, frame.data, frame.length);
+    CHECK_EQ(socket->sent[0].to.sin_port, CLIENT.sin_port);
+    CHECK_EQ(heap_blocks(), blocksAfterInit);
+}
+
+TEST(text_without_a_client_goes_to_the_ud3_only){
+    setup();
+    Socket_t socket = runDataHandler();                 //the socket is open, but nobody has sent anything
+    uart_queuedCount = 0;
+    COMMS_sendDebugText("hello", 5);
+    CHECK_EQ(uart_queuedCount, 1);
+    CHECK_EQ(socket->sentCount, 0);
+    eth_linkUp = 0;
+    COMMS_sendDebugText("hello", 5);
+    CHECK_EQ(socket->sentCount, 0);
+    eth_linkUp = 1;
+}
+
+//the UART carries the bootloader protocol then
+TEST(text_while_flashing_goes_to_the_client_only){
+    setup();
+    Socket_t socket = connectClient();
+    uart_setRawMode(1);
+    COMMS_sendDebugText("hello", 5);
+    uart_setRawMode(0);
+    CHECK_EQ(uart_queuedCount, 0);
+    CHECK_EQ(socket->sentCount, 1);
+    CHECK_EQ(heap_blocks(), blocksAfterInit);
+}
+
+TEST(text_longer_than_a_frame_is_split){
+    static char text[600];
+    memset(text, 'a', sizeof(text));
+    MinFrame first = minFrame_plain(MIN_ID_DEBUG, text, 255), last = minFrame_plain(MIN_ID_DEBUG, text, 90);
+    setup();
+    Socket_t socket = connectClient();
+    COMMS_sendDebugText(text, sizeof(text));
+    CHECK_EQ(uart_queuedCount, 3);
+    checkQueued(0, &first);
+    checkQueued(2, &last);
+    CHECK_EQ(socket->sentCount, 3);                     //one frame per datagram
+    CHECK_EQ(socket->sent[0].length, first.length);
+    CHECK_EQ(socket->sent[2].length, last.length);
+}
+
+//the IP task raises events too (address assigned), and can't wait for itself
+TEST(text_from_the_ip_task_goes_to_the_ud3_only){
+    setup();
+    Socket_t socket = connectClient();
+    net_inIPTask = 1;
+    COMMS_sendDebugText("hello", 5);
+    net_inIPTask = 0;
+    CHECK_EQ(uart_queuedCount, 1);
+    CHECK_EQ(socket->sentCount, 0);
+}
+
+//a command typed by the PC is answered to the PC (and to the UD3)
+TEST(terminal_output_reaches_the_client){
+    MinFrame frame = minFrame_plain(MIN_ID_DEBUG, "ifconfig -?\r", 12);
+    setup();
+    uart_onText = COMMS_sendDebugText;
+    datagram(frame.data, frame.length);
+    Socket_t socket = runDataHandler();
+    task_run("Term");
+    uart_onText = NULL;
+    CHECK(socket->sentCount > 0);
+    CHECK_EQ(socket->sentCount, uart_queuedCount);
+    CHECK_MEM(socket->tx, "\xaa\xaa\xaa\x2a", 4);       //plain frames with the debug id
+}
+
 //-------------------------------------------------------------------------------------------------- min.c's tx callbacks
 TEST(send_takes_and_gives_the_lock){
     setup();

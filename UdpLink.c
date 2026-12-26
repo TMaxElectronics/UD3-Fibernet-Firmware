@@ -202,6 +202,18 @@ void UDP_discoverTask(void * params){
 	}
 }
 
+//(FreeRTOS_IP_Private.h)
+extern BaseType_t xIsCallingFromIPTask(void);
+
+unsigned UDP_clientReachable(void){
+    if(!haveClient || dataSocket == NULL) return 0;
+    if(!ETH_CheckLinkUp()) return 0;
+    //Events are also raised from the IP task (address assigned). A send from there waits for the IP task itself
+    //when the network buffers or its queue are full, and its stack is not sized for it
+    if(xIsCallingFromIPTask() != pdFALSE) return 0;
+    return 1;
+}
+
 //send data to the last client we got a packet from
 void UDP_sendToLastClient(uint8_t * data, uint16_t dataLength){
     //nobody to send it to yet

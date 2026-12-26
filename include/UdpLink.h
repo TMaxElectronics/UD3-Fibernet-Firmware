@@ -39,6 +39,9 @@ void UDP_statsTask(void * params);
 
 //send data to the last host we got a datagram from (dropped if there is none yet, or no link)
 void UDP_sendToLastClient(uint8_t * data, uint16_t dataLength);
+//1 if the calling task can send to a client now: a host has sent us a MIN frame, the link is up, and the caller is
+//not the IP task (which would have to wait for itself). For output nobody may be there for (terminal text)
+unsigned UDP_clientReachable(void);
 //counts a frame from the UD3 for the statistics (rx is "from the PC", tx is "to the PC")
 void UDP_countTxFrame(uint16_t length);
 const ConnStats_t * UDP_getStats(void);

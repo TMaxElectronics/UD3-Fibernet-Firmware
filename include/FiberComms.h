@@ -41,5 +41,9 @@ typedef struct{
 void COMMS_init();
 void COMMS_eventHook(Event_t evt);
 void COMMS_pushAlarm(uint8_t level, char* message, int32_t value);
+//Text of the terminal and of the debug prints: sent as plain MIN debug frames (as many as it takes) to the UD3,
+//which shows them while its "debug fn" is open and drops them otherwise, and to the PC if one is connected.
+//While the UD3 is flashed only the PC gets it
+void COMMS_sendDebugText(const char * text, uint32_t length);
 uint8_t CMD_testAlarm(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args);
 #endif

@@ -22,6 +22,7 @@ extern uint32_t (*uart_onRawRead)(uint8_t * dst, uint32_t length);
 
 extern char uart_text[65536];               //everything printed with SERIAL_print(), SERIAL_printDebug() and SERIAL_termPrint()
 void uart_clearText(void);
+extern void (*uart_onText)(const char * text, uint32_t length);    //called with every text printed, if set
 
 //---- LAN9250 and LEDs
 extern unsigned eth_linkUp;

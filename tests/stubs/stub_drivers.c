@@ -27,6 +27,7 @@ static unsigned rawMode = 0;
 void (*uart_onRawWrite)(const uint8_t * data, uint32_t length, unsigned freeAfterSend) = NULL;
 uint32_t (*uart_onRawRead)(uint8_t * dst, uint32_t length) = NULL;
 
+void (*uart_onText)(const char * text, uint32_t length) = NULL;
 void uart_clearText(void){ textLength = 0; uart_text[0] = 0; }
 void uart_setRawMode(unsigned on){ rawMode = on; }
 
@@ -62,6 +63,8 @@ void SERIAL_queBuffer(uint8_t * data, uint32_t length, unsigned freeAfterSend){
 static uint32_t print(const char * format, va_list arg){
     int length = vsnprintf(&uart_text[textLength], sizeof(uart_text) - textLength, format, arg);
     if(length < 0 || textLength + length >= sizeof(uart_text)) FAIL("too much text printed");
+    //the real functions hand the text on (to FiberComms.c): a test of that sets the hook
+    if(uart_onText != NULL) uart_onText(&uart_text[textLength], length);
     textLength += length;
     return length;
 }

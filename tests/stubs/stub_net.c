@@ -15,6 +15,8 @@ static unsigned acceptCount = 0, acceptRead = 0;
 void (*net_onCreate)(Socket_t socket) = NULL;
 void (*net_onSend)(Socket_t socket, const char * data, size_t length) = NULL;
 int net_connectResult = 0;
+unsigned net_inIPTask = 0;
+BaseType_t xIsCallingFromIPTask(void){ return net_inIPTask ? pdTRUE : pdFALSE; }
 int net_bindFailures = 0;
 
 uint32_t net_ip, net_mask, net_gateway, net_dns;

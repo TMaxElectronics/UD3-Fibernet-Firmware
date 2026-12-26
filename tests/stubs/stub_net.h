@@ -50,6 +50,7 @@ unsigned net_openCount(void);                                       //created by
 extern void (*net_onCreate)(Socket_t socket);                       //to script a socket the firmware creates
 extern void (*net_onSend)(Socket_t socket, const char * data, size_t length);
 extern int net_connectResult;
+extern unsigned net_inIPTask;                                       //what xIsCallingFromIPTask() returns
 extern int net_bindFailures;                                        //this many binds fail
 
 //address configuration

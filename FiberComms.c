@@ -162,6 +162,21 @@ void min_tx_finished(void * port){
     ctx->tx_data_buffer = 0;
 }
 
+void COMMS_sendDebugText(const char * text, uint32_t length){
+    //The UART carries the bootloader protocol while the UD3 is flashed (min_tx_finished would drop the frames)
+    unsigned toUD3 = !SERIAL_isRawMode();
+    unsigned toClient = UDP_clientReachable();
+    
+    uint32_t sent = 0;
+    while(sent < length){
+        uint32_t chunk = length - sent;
+        if(chunk > MAX_PAYLOAD) chunk = MAX_PAYLOAD;
+        if(toUD3) min_send_frame(COMMS_UART, MIN_ID_DEBUG, (uint8_t *) &text[sent], chunk);
+        if(toClient) min_send_frame(COMMS_UDP, MIN_ID_DEBUG, (uint8_t *) &text[sent], chunk);
+        sent += chunk;
+    }
+}
+
 static void COMMS_pushEvent(Event_t evt){
     min_send_frame(COMMS_UART, MIN_ID_EVENT, (uint8_t *) &evt, sizeof(Event_t));
 }

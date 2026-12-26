@@ -1,5 +1,6 @@
 #include <xc.h>
 #include <stdint.h>
+#include <stdarg.h>
 
 #include "FreeRTOS.h"
 #include "FreeRTOSIPConfig.h"
@@ -41,7 +42,10 @@ BaseType_t xGetPhyLinkStatus( void ){
 }
 
 void vLoggingPrintf( const char *pcFormatString, ... ){
-    SERIAL_printDebug((char*)pcFormatString);
+    va_list arg;
+    va_start(arg, pcFormatString);
+    SERIAL_vprintDebug(pcFormatString, arg);
+    va_end(arg);
 }
 
 void vApplicationIPNetworkEventHook( eIPCallbackEvent_t eNetworkEvent ){

@@ -204,16 +204,20 @@ static uint32_t SERIAL_vprintDebugFrames(const char * format, va_list arg){
     return length;
 }
 
-uint32_t SERIAL_printDebug(char * format, ...){
+uint32_t SERIAL_vprintDebug(const char * format, va_list arg){
 #ifdef SERIAL_ALLOW_DEBUG
-    va_list arg;
-    va_start (arg, format);
-    uint32_t length = SERIAL_vprintDebugFrames(format, arg);
-    va_end (arg);
-    return length;
+    return SERIAL_vprintDebugFrames(format, arg);
 #else
     return 0;
 #endif
+}
+
+uint32_t SERIAL_printDebug(char * format, ...){
+    va_list arg;
+    va_start (arg, format);
+    uint32_t length = SERIAL_vprintDebug(format, arg);
+    va_end (arg);
+    return length;
 }
 
 uint32_t SERIAL_print(char * format, ...){

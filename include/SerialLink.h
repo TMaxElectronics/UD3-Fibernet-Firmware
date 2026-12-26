@@ -8,6 +8,7 @@
 #define SERIALLINK_INC
 
 #include <stdint.h>
+#include <stdarg.h>
 
 //Allow SERIAL_printDebug to send its text to the UD3
 //#define SERIAL_ALLOW_DEBUG
@@ -35,6 +36,8 @@ uint32_t SERIAL_print(char * format, ...);
 uint32_t SERIAL_termPrint(void * port, char * format, ...);
 //same, but only if SERIAL_ALLOW_DEBUG is defined
 uint32_t SERIAL_printDebug(char * format, ...);
+//same, for functions that take their own variable arguments
+uint32_t SERIAL_vprintDebug(const char * format, va_list arg);
 
 //writes a string straight into the UART (busy waiting, no RTOS calls), for error handlers
 void SERIAL_sendStringImmediate(char * data, unsigned newLine);

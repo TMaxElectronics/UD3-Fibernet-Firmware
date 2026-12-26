@@ -73,8 +73,12 @@ void min_application_handler(uint8_t min_id, uint8_t * min_payload, uint16_t len
     if(min_id == MIN_ID_FORWARD){ //frame needs to be forwarded
         if(port == COMMS_UDP){
             //we should never actually get here
-            SERIAL_queBuffer(min_payload, len_payload, 1);
-            LED_ethPacketReceivedHook();
+            if(SERIAL_isRawMode()){
+                vPortFree(min_payload);
+            }else{
+                SERIAL_queBuffer(min_payload, len_payload, 1);
+                LED_ethPacketReceivedHook();
+            }
         }else if(port == COMMS_UART){
             //we got a valid transport frame from the UD3, so we send it on to the PC
             COMMS_forwardToClient(min_payload, len_payload);
@@ -141,7 +145,13 @@ void min_tx_finished(void * port){
     struct min_context * ctx = port;
     if(ctx->tx_data_buffer == NULL) return;
     if(port == COMMS_UART){
-        SERIAL_queBuffer(ctx->tx_data_buffer, ctx->tx_data_position, 1);
+        if(SERIAL_isRawMode()){
+            //The UART carries the UD3's bootloader protocol (Boot.c). The UD3 can't read MIN frames now, and one
+            //in the middle of the protocol makes the flash fail: drop the frame (alarms, events, terminal output)
+            vPortFree(ctx->tx_data_buffer);
+        }else{
+            SERIAL_queBuffer(ctx->tx_data_buffer, ctx->tx_data_position, 1);
+        }
     }else{
         UDP_sendToLastClient(ctx->tx_data_buffer, ctx->tx_data_position);
         vPortFree(ctx->tx_data_buffer);

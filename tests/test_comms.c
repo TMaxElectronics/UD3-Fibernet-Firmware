@@ -131,6 +131,21 @@ TEST(udp_nothing_reaches_the_uart_while_flashing){
     CHECK_EQ(uart_queuedCount, 0);
 }
 
+//...and nothing of the Fibernet's own: alarms, events, terminal output
+TEST(own_frames_are_dropped_while_flashing){
+    setup();
+    uart_setRawMode(1);
+    COMMS_pushAlarm(ALARM_PRIO_INFO, "Hi", 1);
+    COMMS_eventHook(ETH_LINK_UP);
+    min_send_frame(COMMS_UART, MIN_ID_EVENT, (uint8_t *) "\x01", 1);
+    CHECK_EQ(uart_queuedCount, 0);
+    CHECK_EQ(heap_blocks(), blocksAfterInit);
+    CHECK_EQ(rtos_mutexesHeld, 0);
+    uart_setRawMode(0);
+    COMMS_pushAlarm(ALARM_PRIO_INFO, "Hi", 1);
+    CHECK_EQ(uart_queuedCount, 1);
+}
+
 TEST(udp_debug_frame_runs_a_terminal_command){
     MinFrame frame = minFrame_plain(MIN_ID_DEBUG, "testAlarm 2 fire 7\r", 19);
     uint8_t payload[] = {2, 7, 0, 0, 0, 'f', 'i', 'r', 'e', 0};

@@ -11,7 +11,8 @@
 //creates the input stream, the terminal (TERM_handle, declared in TTerm_config.h) and its task
 void FIBER_termInit(void);
 
-//input for the terminal (the payload of a MIN debug frame). What doesn't fit into the stream within 2 ticks is lost
+//input for the terminal (the payload of a MIN debug frame), from any task. What doesn't fit into the stream within
+//2 ticks is lost
 void FIBER_termFeed(const uint8_t * data, uint16_t length);
 
 //Next key for an interactive command on the serial terminal (TTerm key codes), 0 after the timeout

@@ -146,7 +146,7 @@ TEST(own_frames_are_dropped_while_flashing){
     CHECK_EQ(uart_queuedCount, 1);
 }
 
-//the terminal is the UD3's ("debug fibernet"): keys come from the UART...
+//one terminal, two ways in: keys come from the UD3 ("debug fn" there)...
 TEST(uart_debug_frame_runs_a_terminal_command){
     MinFrame frame = minFrame_plain(MIN_ID_DEBUG, "testAlarm 2 fire 7\r", 19);
     uint8_t payload[] = {2, 7, 0, 0, 0, 'f', 'i', 'r', 'e', 0};
@@ -160,15 +160,45 @@ TEST(uart_debug_frame_runs_a_terminal_command){
     CHECK_CONTAINS(uart_text, "Sent alarm: priority 2, text \"fire\", value 7");
 }
 
-//...and not from the network
-TEST(udp_debug_frame_is_ignored){
+//...and straight from the PC
+TEST(udp_debug_frame_runs_a_terminal_command){
     MinFrame frame = minFrame_plain(MIN_ID_DEBUG, "testAlarm 2 fire 7\r", 19);
+    uint8_t payload[] = {2, 7, 0, 0, 0, 'f', 'i', 'r', 'e', 0};
+    MinFrame alarm = minFrame_plain(MIN_ID_ALARM, payload, sizeof(payload));
     setup();
     datagram(frame.data, frame.length);
     runDataHandler();
+    CHECK_EQ(uart_queuedCount, 0);                      //the keys are not sent on to the UD3
     task_run("Term");
-    CHECK_EQ(uart_queuedCount, 0);
-    CHECK_STR(uart_text, "");
+    CHECK_EQ(uart_queuedCount, 1);
+    checkQueued(0, &alarm);
+    CHECK_CONTAINS(uart_text, "Sent alarm: priority 2, text \"fire\", value 7");
+}
+
+//both type into the same line, in the order the frames arrive; the input stream is written under a lock
+TEST(keys_from_both_sides_end_up_in_one_line){
+    MinFrame first = minFrame_plain(MIN_ID_DEBUG, "testAlarm 2 ", 12), second = minFrame_plain(MIN_ID_DEBUG, "fire 7\r", 7);
+    setup();
+    unsigned takes = rtos_mutexTakes;
+    fromUD3(&first);
+    CHECK_EQ(rtos_mutexTakes, takes + 1);
+    datagram(second.data, second.length);
+    runDataHandler();
+    CHECK_EQ(rtos_mutexTakes, takes + 2);
+    CHECK_EQ(rtos_mutexesHeld, 0);
+    task_run("Term");
+    CHECK_CONTAINS(uart_text, "Sent alarm: priority 2, text \"fire\", value 7");
+}
+
+//while the UD3 is flashed the terminal can still be reached from the PC
+TEST(udp_keys_arrive_while_flashing){
+    MinFrame frame = minFrame_plain(MIN_ID_DEBUG, "x", 1);
+    setup();
+    uart_setRawMode(1);
+    datagram(frame.data, frame.length);
+    runDataHandler();
+    CHECK_EQ(FIBER_termGetKey(TERM_handle, 100), 'x');
+    uart_setRawMode(0);
 }
 
 static void memoryIsBack(TickType_t ticks){ heap_failAfter(-1); }

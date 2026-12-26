@@ -139,15 +139,17 @@ void UDP_dataTask(void * params){
             ConnectionStats.rxPacketsTotal++;
             ConnectionStats.rxBytesLast += receivedDataLength;
 
-            if(!SERIAL_isRawMode()){
+            if(length == MIN_NON_TRANSPORT_FRAME){
+                //A non transport min frame has to be dealt with properly: keys for our terminal, or a frame that
+                //is sent on to the UD3. Also while the UD3 is flashed (the terminal stays usable from the PC then;
+                //what is meant for the UD3 is dropped in min_tx_finished)
+                min_poll(COMMS_UDP, udpData, receivedDataLength);
+            }else if(!SERIAL_isRawMode()){
                 if(length <= MAX_PAYLOAD){
                     //the UART frees the buffer once it is sent
                     SERIAL_queBuffer(udpData, receivedDataLength, 1);
                     LED_ethPacketReceivedHook();
                     udpData = NULL;
-                }else if(length == MIN_NON_TRANSPORT_FRAME){
-                    //if it is a non transport min frame we have to deal with it properly
-                    min_poll(COMMS_UDP, udpData, receivedDataLength);
                 }else{
                     //we have received an invalid min frame
                     SERIAL_printDebug("Invalid MIN frame received\r\n");

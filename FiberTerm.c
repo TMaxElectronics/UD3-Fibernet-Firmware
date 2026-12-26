@@ -1,6 +1,7 @@
 /*
- * The Fibernet's own terminal (TTerm), reached through the UD3: input arrives as MIN debug frames
- * (FIBER_termFeed), output goes back the same way (SERIAL_termPrint). Commands run inline in the terminal task.
+ * The Fibernet's own terminal (TTerm). There is one terminal with two ways to it: through the UD3 ("debug fn" there)
+ * and directly from the PC over UDP. Input arrives as MIN debug frames from either side (FIBER_termFeed), output
+ * goes back as MIN debug frames (SERIAL_termPrint). Commands run inline in the terminal task.
  */
 #include <xc.h>
 #include <stdint.h>
@@ -8,6 +9,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "stream_buffer.h"
+#include "semphr.h"
 #include "TTerm.h"
 #include "FiberTerm.h"
 #include "SerialLink.h"
@@ -18,18 +20,28 @@ TERMINAL_HANDLE * TERM_handle = NULL;
 
 //input that hasn't been processed yet
 static StreamBufferHandle_t streamRx;
+//A stream buffer may only have one writer at a time, and keys come from two tasks (the serial receive task for
+//the UD3's side, the UDP data task for the PC's side): whoever writes holds this
+static SemaphoreHandle_t streamRxWriteMutex;
+//how long a writer waits for the other one
+#define FIBER_TERM_FEED_LOCK_TICKS 10
 
 static void FIBER_termTask(void *pvParameters);
 
 void FIBER_termInit(void){
     streamRx = xStreamBufferCreate(COMMS_TERM_STREAM_SIZE,1);
+    streamRxWriteMutex = xSemaphoreCreateMutex();
+    configASSERT(streamRx != NULL && streamRxWriteMutex != NULL);
     TERM_handle = TERM_createNewHandle(SERIAL_termPrint, 0, 1, &TERM_defaultList, 0, "root");
     
     xTaskCreate(FIBER_termTask, APP_TASK_TERM_NAME, APP_TASK_TERM_STACK, TERM_handle, APP_TASK_TERM_PRIO, NULL);
 }
 
 void FIBER_termFeed(const uint8_t * data, uint16_t length){
+    //keys of the two sides end up in the order their frames arrive (a frame is never split by the other side's)
+    if(!xSemaphoreTake(streamRxWriteMutex, FIBER_TERM_FEED_LOCK_TICKS)) return;
     xStreamBufferSend(streamRx, data, length, 2);
+    xSemaphoreGive(streamRxWriteMutex);
 }
 
 static void FIBER_termTask(void *pvParameters){

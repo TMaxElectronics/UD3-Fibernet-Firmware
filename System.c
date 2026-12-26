@@ -54,9 +54,9 @@ struct __SPIHandle_t__ * SYS_initSpi(uint32_t module, volatile uint32_t* SDOPin,
 #define SYS_RUNTIME_TIMER_PRESCALER_256 7
 
 void SYS_startRunTimeCounter(void){
-    //the handle type is the library's TimerHandle_t, which has the same name as the one in FreeRTOS' timers.h
-    //(not included here)
-    TimerHandle_t * timer = Tmr_init(SYS_RUNTIME_TIMER, 1);
+    //The library's handle type has the same name as the one in FreeRTOS' timers.h (TimerHandle_t), a fixed library
+    //calls it TmrHandle_t. Taking the type from Tmr_init builds with both
+    __typeof__(Tmr_init(0, 0)) timer = Tmr_init(SYS_RUNTIME_TIMER, 1);
     configASSERT(timer != NULL);
     
     //the period registers keep their value (0xffffffff after a reset), the counter just runs through

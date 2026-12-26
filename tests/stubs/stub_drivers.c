@@ -84,12 +84,14 @@ void LED_setWaitingForID(unsigned waiting){ led_waitingForID = waiting; }
 //--------------------------------------------------------------------------------------------------------- other hardware
 //the run time counter of "top": timer 2/3 through Modules/Pic32Timer
 unsigned timer_number = 0, timer_32Bit = 0, timer_prescaler = 0, timer_enabled = 0;
-TimerHandle_t * Tmr_init(uint32_t timerNumber, uint32_t enable32BitMode){
+//(the handle type is TimerHandle_t in the library as committed and TmrHandle_t in a fixed one: taken from the prototype)
+typedef __typeof__(Tmr_init(0, 0)) STUB_TimerHandlePtr_t;
+STUB_TimerHandlePtr_t Tmr_init(uint32_t timerNumber, uint32_t enable32BitMode){
     timer_number = timerNumber; timer_32Bit = enable32BitMode;
-    return (TimerHandle_t *) &timer_number;
+    return (STUB_TimerHandlePtr_t) &timer_number;
 }
-void TMR_setPrescaler(TimerHandle_t * handle, uint32_t scaler){ timer_prescaler = scaler; }
-void TMR_setEnabled(TimerHandle_t * handle, uint32_t enabled){ timer_enabled = enabled; }
+void TMR_setPrescaler(STUB_TimerHandlePtr_t handle, uint32_t scaler){ timer_prescaler = scaler; }
+void TMR_setEnabled(STUB_TimerHandlePtr_t handle, uint32_t enabled){ timer_enabled = enabled; }
 
 void vHardwareConfigurePerformance(void){}
 void vHardwareUseMultiVectoredInterrupts(void){}

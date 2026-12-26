@@ -116,15 +116,24 @@ uint16_t FIBER_termGetKey(TERMINAL_HANDLE * handle, TickType_t timeout){
     return _VT100_INVALID;
 }
 
-static const char FIBER_banner1[] = "\r\n   _/    _/  _/_/_/    _/_/_/        _/_/_/_/  _/  _/                            _/      _/              _/      \r\n  _/    _/  _/    _/        _/      _/            _/_/_/      _/_/    _/  _/_/  _/_/    _/    _/_/    _/_/_/_/   ";
-static const char FIBER_banner2[] = " _/    _/  _/    _/    _/_/        _/_/_/    _/  _/    _/  _/_/_/_/  _/_/      _/  _/  _/  _/_/_/_/    _/        \r\n_/    _/  _/    _/        _/      _/        _/  _/    _/  _/        _/        _/    _/_/  _/          _/         ";
-static const char FIBER_banner3[] = " _/_/    _/_/_/    _/_/_/        _/        _/  _/_/_/      _/_/_/  _/        _/      _/    _/_/_/      _/_/   ";
+//The start screen: "Fibernet" with the colours of light running along a fibre (blue to cyan to white to pink, xterm
+//256 colour codes), and the fibre with a light pulse below it. Plain ASCII: Teslaterm reads the terminal's text one
+//byte per character. 43 columns wide plus the indent.
+static const char * const FIBER_banner[] = {
+    "      \x1b" "[38;5;33m____\x1b" "[38;5;39m___ \x1b" "[38;5;45m__                          \x1b" "[38;5;213m__\x1b" "[0m",
+    "     \x1b" "[38;5;27m/ \x1b" "[38;5;33m___\x1b" "[38;5;39m_(_\x1b" "[38;5;45m) /_  \x1b" "[38;5;51m_\x1b" "[38;5;87m__  \x1b" "[38;5;123m____\x1b" "[38;5;159m___\x1b" "[38;5;195m__  \x1b" "[38;5;225m___  \x1b" "[38;5;219m/ \x1b" "[38;5;213m/_\x1b" "[0m",
+    "    \x1b" "[38;5;27m/ \x1b" "[38;5;33m/_  \x1b" "[38;5;39m/ / \x1b" "[38;5;45m__ \x1b" "[38;5;51m\\/ \x1b" "[38;5;87m_ \\/ \x1b" "[38;5;123m___\x1b" "[38;5;159m/ _\x1b" "[38;5;195m_ \\/ \x1b" "[38;5;225m_ \x1b" "[38;5;219m\\/ _\x1b" "[38;5;213m_/\x1b" "[0m",
+    "   \x1b" "[38;5;27m/ _\x1b" "[38;5;33m_/ / \x1b" "[38;5;39m/ \x1b" "[38;5;45m/_/ \x1b" "[38;5;51m/  \x1b" "[38;5;87m__/ \x1b" "[38;5;123m/  / \x1b" "[38;5;159m/ \x1b" "[38;5;195m/ /  \x1b" "[38;5;225m__\x1b" "[38;5;219m/ /_\x1b" "[0m",
+    "  \x1b" "[38;5;27m/_/   \x1b" "[38;5;33m/_\x1b" "[38;5;39m/_.\x1b" "[38;5;45m___/\x1b" "[38;5;51m\\__\x1b" "[38;5;87m_/_/  \x1b" "[38;5;123m/_\x1b" "[38;5;159m/ /\x1b" "[38;5;195m_/\\_\x1b" "[38;5;225m__/\x1b" "[38;5;219m\\__/\x1b" "[0m",
+    "  \x1b" "[38;5;17m--\x1b" "[38;5;18m---\x1b" "[38;5;19m----\x1b" "[38;5;20m-----\x1b" "[38;5;27m------\x1b" "[38;5;33m=======\x1b" "[38;5;45m========\x1b" "[38;5;87m=====\x1b" "[38;5;159m===\x1b" "[1;97m>*\x1b" "[0m  \x1b" "[38;5;245mnetwork link for the UD3\x1b" "[0m",
+};
 
-//TERM_startupText (TTerm_config.h): the banner is longer than one print call may be, so it is printed in parts here
+//TERM_startupText (TTerm_config.h): the banner is longer than one print call may be, so it is printed line by line
 const char * FIBER_printBanner(void * handlePtr){
     TERMINAL_HANDLE * handle = (TERMINAL_HANDLE *) handlePtr;
-    ttprintfEcho("\r\n\n\n%s\r\n", FIBER_banner1);
-    ttprintfEcho("%s\r\n", FIBER_banner2);
-    ttprintfEcho("%s", FIBER_banner3);
+    uint32_t line;
+    for(line = 0; line < sizeof(FIBER_banner) / sizeof(FIBER_banner[0]); line++){
+        ttprintfEcho("%s\r\n", FIBER_banner[line]);
+    }
     return "";
 }

@@ -146,18 +146,29 @@ TEST(own_frames_are_dropped_while_flashing){
     CHECK_EQ(uart_queuedCount, 1);
 }
 
-TEST(udp_debug_frame_runs_a_terminal_command){
+//the terminal is the UD3's ("debug fibernet"): keys come from the UART...
+TEST(uart_debug_frame_runs_a_terminal_command){
     MinFrame frame = minFrame_plain(MIN_ID_DEBUG, "testAlarm 2 fire 7\r", 19);
     uint8_t payload[] = {2, 7, 0, 0, 0, 'f', 'i', 'r', 'e', 0};
     MinFrame alarm = minFrame_plain(MIN_ID_ALARM, payload, sizeof(payload));
     setup();
-    datagram(frame.data, frame.length);
-    runDataHandler();
+    fromUD3(&frame);
     CHECK_EQ(uart_queuedCount, 0);
     task_run("Term");
     CHECK_EQ(uart_queuedCount, 1);
     checkQueued(0, &alarm);
     CHECK_CONTAINS(uart_text, "Sent alarm: priority 2, text \"fire\", value 7");
+}
+
+//...and not from the network
+TEST(udp_debug_frame_is_ignored){
+    MinFrame frame = minFrame_plain(MIN_ID_DEBUG, "testAlarm 2 fire 7\r", 19);
+    setup();
+    datagram(frame.data, frame.length);
+    runDataHandler();
+    task_run("Term");
+    CHECK_EQ(uart_queuedCount, 0);
+    CHECK_STR(uart_text, "");
 }
 
 static void memoryIsBack(TickType_t ticks){ heap_failAfter(-1); }

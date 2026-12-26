@@ -157,6 +157,19 @@ TEST(bad_id_responses_are_ignored){
     CHECK_EQ(deviceReady, 1);
 }
 
+//only the UD3 can say who it is; an event frame from the PC is forwarded to the UD3 like its other frames
+TEST(id_from_the_network_is_not_accepted){
+    MinFrame frame = minFrame_plain(MIN_ID_EVENT, ID_RESPONSE, 28);
+    boot();
+    unsigned queued = uart_queuedCount;
+    min_poll(COMMS_UDP, frame.data, frame.length);
+    CHECK_EQ(deviceReady, 0);
+    CHECK_STR(UD3_name, "unknown UD3");
+    CHECK_EQ(uart_queuedCount, queued + 1);
+    CHECK_EQ(uart_queued[queued].length, frame.length);
+    CHECK_MEM(uart_queued[queued].data, frame.data, frame.length);
+}
+
 TEST(name_of_16_characters_is_terminated){
     uint8_t response[28];
     memcpy(response, ID_RESPONSE, 28);

@@ -39,6 +39,8 @@ unsigned UD3_handleStartupFrame(uint8_t min_id, uint8_t * min_payload, uint16_t 
             break;
             
         case MIN_ID_EVENT:
+            //the ID comes from the UD3. An event frame from the PC side is handled like any other frame from there
+            if(port != COMMS_UART) return 0;
             if(len_payload == 0) break;
             switch(min_payload[0]){
                 case EVENT_GET_INFO:

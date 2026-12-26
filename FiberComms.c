@@ -87,7 +87,9 @@ void min_application_handler(uint8_t min_id, uint8_t * min_payload, uint16_t len
         
         switch(min_id){
             case MIN_ID_DEBUG:
-                FIBER_termFeed(min_payload, len_payload);
+                //Keys for our terminal, from the UD3 ("debug fibernet" there). Not from the PC side: the terminal's
+                //input stream has one writer (the serial receive task), and its output goes to the UD3 anyway
+                if(port == COMMS_UART) FIBER_termFeed(min_payload, len_payload);
                 break;
             default:
                 if(port == COMMS_UDP){

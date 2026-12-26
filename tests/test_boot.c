@@ -15,6 +15,7 @@
 #include "min_id.h"
 #include "SerialLink.h"
 #include "Boot.h"
+#include "UD3.h"
 #include "communication_api.h"
 #include "cybtldr_api.h"
 #include "cybtldr_command.h"
@@ -37,7 +38,7 @@ static struct{
     unsigned answerLength, answerRead;
     unsigned entered, left, commands, sizeQueries, programmed, longest, borrowed, syncs;
     //faults
-    int silent, corruptRow, firstStatus;
+    int silent, corruptRow, firstStatus, firmwareRuns;
     unsigned answerDelay;       //the answer arrives after this many tries to read it
     uint32_t siliconId, version;
     unsigned lastRow;
@@ -122,9 +123,9 @@ static void ud3Write(const uint8_t * packet, uint32_t length, unsigned freeAfter
         case 0x3b:      //exit
             ud3.left++;
             break;
-        case 0x35:      //sync, outside of a session (the probe): "error: data"
+        case 0x35:      //sync, outside of a session (the probe): "error: data". The UD3's firmware doesn't answer it
             ud3.syncs++;
-            answer(4, NULL, 0);
+            if(!ud3.firmwareRuns) answer(4, NULL, 0);
             break;
         default: FAIL("unknown bootloader command 0x%02x", packet[1]);
     }
@@ -391,6 +392,49 @@ TEST(flash_while_another_one_runs_is_refused){
     CHECK_EQ(BOOT_flashUD3("/fw.cyacd", NULL), BOOT_RESULT_DONE);       //free again afterwards...
     CHECK_EQ(BOOT_flashUD3("/no.cyacd", NULL), BOOT_RESULT_NO_FILE);    //...also after one that didn't start
     CHECK_EQ(BOOT_flashUD3("/fw.cyacd", NULL), BOOT_RESULT_DONE);
+}
+
+//--------------------------------------------------------------------------------- a UD3 that is in its bootloader already
+extern volatile unsigned deviceReady;
+
+//a UD3 that never answered and whose bootloader answers: nothing to send into the bootloader, nothing to wait for
+TEST(flash_of_a_ud3_in_its_bootloader_starts_at_once){
+    imageStart("\r\n");
+    imageRow(0, 20, 288, "\r\n");
+    UD3_startMonitor();                             //the start-up is over, no ID: "noid"
+    TickType_t begin = rtos_ticks;
+    CHECK_EQ(flash(), CYRET_SUCCESS);
+    CHECK_EQ(uart_queuedCount, 0);                  //no MIN frames
+    CHECK(rtos_ticks - begin < 1000);
+    CHECK_EQ(ud3.syncs, 1);
+    CHECK_EQ(ud3.entered, 1);
+    CHECK_EQ(ud3.left, 1);
+    checkRow(0, 20, 288);
+}
+
+//...the same UD3 with a firmware that runs but never sent its ID: the usual way
+TEST(flash_of_a_silent_ud3_without_bootloader_takes_the_usual_way){
+    imageStart("\r\n");
+    imageRow(0, 20, 288, "\r\n");
+    UD3_startMonitor();
+    ud3.firmwareRuns = 1;
+    TickType_t begin = rtos_ticks;
+    CHECK_EQ(flash(), CYRET_SUCCESS);
+    CHECK_EQ(uart_queuedCount, 2);
+    CHECK(rtos_ticks - begin >= 3000);
+    CHECK_EQ(ud3.syncs, 1);
+    CHECK_EQ(ud3.entered, 1);
+}
+
+//a UD3 that is fine is not asked for its bootloader
+TEST(flash_of_a_running_ud3_does_not_probe){
+    imageStart("\r\n");
+    imageRow(0, 20, 288, "\r\n");
+    UD3_startMonitor();
+    deviceReady = 1;
+    CHECK_EQ(flash(), CYRET_SUCCESS);
+    CHECK_EQ(uart_queuedCount, 2);
+    CHECK_EQ(ud3.syncs, 0);
 }
 
 //the bootloader probe (a silent UD3 is asked whether its bootloader runs) never gets into a flash

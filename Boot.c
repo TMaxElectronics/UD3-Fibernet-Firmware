@@ -23,6 +23,7 @@
 #include "FiberComms.h"
 #include "min.h"
 #include "min_id.h"
+#include "UD3.h"
 
 #define BUFFER_SIZE 600
 
@@ -189,11 +190,18 @@ static BOOT_RESULT BOOT_runFlash(const char * path, uint16_t * flashResult){
 	comm1.MaxTransferSize =255;
     
     if(err==CYRET_SUCCESS){
-        //tell the UD3 to restart into its bootloader. These are plain frames, which the UD3 accepts without a MIN handshake
-        min_send_frame(COMMS_UART, MIN_ID_SOCKET, (uint8_t *) BOOT_socketFrame, sizeof(BOOT_socketFrame));
-        min_send_frame(COMMS_UART, MIN_ID_TERM, (uint8_t *) BOOT_terminalFrame, sizeof(BOOT_terminalFrame) - 1);
+        //A UD3 that is silent (it never answered, or it is lost) may sit in its bootloader already: no firmware
+        //that works, or an earlier flash that failed. Ask the bootloader; a UD3 that is fine is not asked
+        UD3State_t state = UD3_getState();
+        unsigned inBootloader = (state == UD3_STATE_NOID || state == UD3_STATE_LOST || state == UD3_STATE_BOOTLOADER) && BOOT_probe();
         
-        vTaskDelay(pdMS_TO_TICKS(3000));
+        if(!inBootloader){
+            //tell the UD3 to restart into its bootloader. These are plain frames, which the UD3 accepts without a MIN handshake
+            min_send_frame(COMMS_UART, MIN_ID_SOCKET, (uint8_t *) BOOT_socketFrame, sizeof(BOOT_socketFrame));
+            min_send_frame(COMMS_UART, MIN_ID_TERM, (uint8_t *) BOOT_terminalFrame, sizeof(BOOT_terminalFrame) - 1);
+            
+            vTaskDelay(pdMS_TO_TICKS(3000));
+        }
         
         //from now on the UART carries the raw bootloader protocol
         SERIAL_enterRawMode();

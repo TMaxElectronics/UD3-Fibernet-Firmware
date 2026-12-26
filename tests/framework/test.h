@@ -33,6 +33,19 @@ void test_checkContains(const char * file, int line, const char * what, const ch
 #define TEST(NAME) TEST_DEFINE(NAME, NULL)
 //shows a known bug: expected to fail until the firmware is fixed
 #define XFAIL(NAME, REASON) TEST_DEFINE(NAME, REASON)
+//Shows a known bug of a library under Modules/. The fixes exist in the libraries' working trees but are not committed
+//there yet, so both states have to be green: expected to fail without the fix, a normal test with it. The Makefile
+//finds out which state a library is in (TTERM_FIXED, UTILH_FIXED)
+#if TTERM_FIXED
+#define XFAIL_TTERM(NAME, REASON) TEST_DEFINE(NAME, NULL)
+#else
+#define XFAIL_TTERM(NAME, REASON) TEST_DEFINE(NAME, REASON)
+#endif
+#if UTILH_FIXED
+#define XFAIL_UTILH(NAME, REASON) TEST_DEFINE(NAME, NULL)
+#else
+#define XFAIL_UTILH(NAME, REASON) TEST_DEFINE(NAME, REASON)
+#endif
 
 #define FAIL(...) test_fail(__FILE__, __LINE__, __VA_ARGS__)
 #define CHECK(COND) do{ if(!(COND)) test_fail(__FILE__, __LINE__, "not true: %s", #COND); }while(0)

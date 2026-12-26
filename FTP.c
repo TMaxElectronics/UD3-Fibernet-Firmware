@@ -126,6 +126,12 @@ static void FTP_runLine(TERMINAL_HANDLE * handle, char * line, uint16_t length){
     }
 
     uint16_t argCount = TERM_countArgs(line, length);
+    if(argCount == TERM_ARGS_ERROR_STRING_LITERAL){
+        //a quotation mark without its partner (TTerm reports that once its missing "return" is fixed; a FAT file
+        //name can't contain one anyway)
+        FTP_errorPrinter(handle, TERM_CMD_EXIT_ERROR);
+        return;
+    }
     char ** args = NULL;
     if(argCount != 0){
         args = pvPortMalloc(sizeof(char *) * argCount);

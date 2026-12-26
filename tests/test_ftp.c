@@ -189,20 +189,20 @@ TEST(no_memory_for_the_buffers_closes_the_connection){
     CHECK_STR(control->tx, "");
 }
 
-XFAIL(session_gives_all_memory_back, "TERM_destroyHandle (Modules/TTerm/Core/TTerm.c) doesn't free cwdPath: every FTP "
+XFAIL_TTERM(session_gives_all_memory_back, "TERM_destroyHandle (Modules/TTerm/Core/TTerm.c) doesn't free cwdPath: every FTP "
       "connection leaves a small block on the heap"){
     session("USER a\r\nPASS b\r\nUSER c\r\nPWD\r\nQUIT\r\n");
     CHECK_EQ(heap_blocks(), baseBlocks);
 }
 
-//only the block of TERM_destroyHandle is lost, whatever the session did
+//only the block of TERM_destroyHandle is lost (without the library fix), whatever the session did
 TEST(session_loses_no_other_memory){
     fs_addDir("/d");
     fs_addText("/a.txt", "content");
     setUpload("data", 4);
     session("USER a\r\nUSER c\r\nCWD d\r\nCWD nowhere\r\nCDUP\r\n" PORT "LIST\r\nRETR a.txt\r\nRETR no\r\nSTOR b\r\nSTOR x/y\r\n"
             "MKD e\r\nMKD e\r\nRMD e\r\nRMD e\r\nRMD /\r\nDELE b\r\nDELE b\r\nFLASH a.txt\r\nHELP me\r\n");
-    CHECK_EQ(heap_blocks(), baseBlocks + 1);
+    CHECK_EQ(heap_blocks(), baseBlocks + (TTERM_FIXED ? 0 : 1));
     CHECK_EQ(net_openCount(), listening);
 }
 
@@ -447,6 +447,18 @@ TEST(names_with_two_spaces_in_a_row){
     CHECK(fs_exists("/a"));
     CHECK(!fs_exists("/a  b"));
     CHECK(!fs_exists("/a  b   c d"));
+}
+
+//TTerm splits the line and treats quotation marks as its terminal does. One without its partner is a syntax error
+//once TTerm's fix is in; as committed the rest of the line is dropped and the command runs on the part before it
+TEST(name_with_one_quotation_mark){
+    fs_addText("/a", "x");
+    const char * reply = session("DELE a \"b\r\nNOOP\r\n");
+    CHECK_CONTAINS(reply, "200 OK\r\n");
+    if(TTERM_FIXED){
+        CHECK_STR(reply, WELCOME "501 Syntax error\r\n200 OK\r\n");
+        CHECK(fs_exists("/a"));
+    }
 }
 
 TEST(flash_resolves_the_path){

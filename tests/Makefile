@@ -24,13 +24,19 @@ FW_min   := min
 FW_ftp   := $(filter-out min FiberComms FiberTerm UdpLink Boot startup,$(FW))
 
 AREAS := $(patsubst test_%.c,%,$(wildcard test_*.c))
+
+# Fixes of library bugs that are not committed in the submodules yet. The tests that show such a bug (XFAIL_TTERM,
+# XFAIL_UTILH in framework/test.h) are expected to fail with the library as committed and have to pass with the fix.
+# Which one it is, is read from the library's source; "make TTERM_FIXED=0" (or 1) overrides it.
+TTERM_FIXED ?= $(shell grep -q 'return TERM_ARGS_ERROR_STRING_LITERAL' ../Modules/TTerm/Core/TTerm.c && echo 1 || echo 0)
+UTILH_FIXED ?= $(shell grep -q 'f_gets returns its buffer' ../Modules/utilH/util.c && echo 1 || echo 0)
 # ------------------------------------------------------------------------------
 
 CC       := gcc
 BUILD    := build
 # -no-pie keeps the test heap below 4 GB: the firmware casts pointers to uint32_t
 FLAGS    := -std=gnu11 -g -O1 -fno-omit-frame-pointer -fcommon -no-pie -fno-pie -fsanitize=address \
-            -ffunction-sections -fdata-sections
+            -ffunction-sections -fdata-sections -DTTERM_FIXED=$(TTERM_FIXED) -DUTILH_FIXED=$(UTILH_FIXED)
 INC      := -Istubs -Iframework $(addprefix -I,$(FW_INC))
 FWFLAGS  := $(FLAGS) $(INC) -include ../include/xc32_compat.h -w
 TFLAGS   := $(FLAGS) $(INC) -include ../include/xc32_compat.h -Wall -Wno-unused-function -Wno-pointer-sign \
@@ -40,10 +46,14 @@ HEADERS  := $(wildcard stubs/*.h stubs/sys/*.h framework/*.h) Makefile
 
 vpath %.c $(FW_DIRS)
 
-.PHONY: all clean $(AREAS)
+# FORCE has to be phony: with .SECONDARY a prerequisite that is no file is treated as an intermediate file, and its
+# absence doesn't rebuild anything (the firmware objects were only rebuilt when their own .c file had changed, not
+# when a header or a file they include had)
+.PHONY: all clean FORCE $(AREAS)
 .SECONDARY:
 
 all: $(addprefix $(BUILD)/test_,$(AREAS))
+	@echo "libraries: TTerm $(if $(filter 1,$(TTERM_FIXED)),with the uncommitted fixes,as committed), utilH $(if $(filter 1,$(UTILH_FIXED)),with the uncommitted fixes,as committed)"
 	@fail=0; for t in $^; do ./$$t || fail=1; done; \
 	 if [ $$fail = 0 ]; then echo "ALL AREAS PASSED"; else echo "THERE ARE FAILURES"; exit 1; fi
 

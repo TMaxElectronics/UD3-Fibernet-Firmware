@@ -251,14 +251,14 @@ TEST(terminal_file_commands){
     CHECK_EQ(fs_openFiles(), 0);
 }
 
-XFAIL(terminal_input_buffer_starts_empty, "TERM_createNewHandle (TTerm.c) doesn't clear inputBuffer: on a used heap the "
+XFAIL_TTERM(terminal_input_buffer_starts_empty, "TERM_createNewHandle (TTerm.c) doesn't clear inputBuffer: on a used heap the "
       "first line is mixed with old memory. Fibernet's terminal is created on the zeroed heap after a reset"){
     openTerminal();
     terminal = TERM_createNewHandle(SERIAL_termPrint, NULL, 1, &TERM_defaultList, NULL, "root");
     checkArguments("args 1", "<1>");
 }
 
-XFAIL(terminal_long_escape_sequence, "TERM_processBuffer (TTerm.c) writes a sequence without a letter past escSeqBuff[16] "
+XFAIL_TTERM(terminal_long_escape_sequence, "TERM_processBuffer (TTerm.c) writes a sequence without a letter past escSeqBuff[16] "
       "into the rest of the terminal handle"){
     openTerminal();
     type("args 1");
@@ -267,7 +267,7 @@ XFAIL(terminal_long_escape_sequence, "TERM_processBuffer (TTerm.c) writes a sequ
     CHECK_EQ(terminal->currBufferLength, 6);
 }
 
-XFAIL(terminal_unclosed_quote_is_an_error, "TERM_countArgs (TTerm.c) lacks the return in front of "
+XFAIL_TTERM(terminal_unclosed_quote_is_an_error, "TERM_countArgs (TTerm.c) lacks the return in front of "
       "TERM_ARGS_ERROR_STRING_LITERAL: the command runs without the argument"){
     openTerminal();
     type("args \"one two\r");
@@ -275,7 +275,7 @@ XFAIL(terminal_unclosed_quote_is_an_error, "TERM_countArgs (TTerm.c) lacks the r
 }
 
 //COMMS_init() adds the command
-XFAIL(terminal_echo_prints_percent_signs, "CMD_echo (TTerm_cwd.c) uses its text as the format string when it writes to a "
+XFAIL_TTERM(terminal_echo_prints_percent_signs, "CMD_echo (TTerm_cwd.c) uses its text as the format string when it writes to a "
       "file: \"echo %s > file\" reads a wild pointer"){
     openTerminal();
     TERM_addCommand(CMD_echo, "echo", "", 0, &TERM_defaultList);
@@ -284,14 +284,14 @@ XFAIL(terminal_echo_prints_percent_signs, "CMD_echo (TTerm_cwd.c) uses its text 
     CHECK_CONTAINS(uart_text + strlen("echo 100%% > f.txt"), "100%%");
 }
 
-XFAIL(terminal_cat_syntax_error, "CMD_cat (TTerm_cwd.c) goes on after \"Syntax error\" with a freed buffer and an unset mode"){
+XFAIL_TTERM(terminal_cat_syntax_error, "CMD_cat (TTerm_cwd.c) goes on after \"Syntax error\" with a freed buffer and an unset mode"){
     openTerminal();
     fs_addText("/a", "1");
     type("cat a a a\r");
     CHECK_CONTAINS(uart_text, "Syntax error");
 }
 
-XFAIL(terminal_test_config_key, "CONFIG_getKey (utilH's util.c) expects a length from f_gets(), FatFs returns a pointer: "
+XFAIL_UTILH(terminal_test_config_key, "CONFIG_getKey (utilH's util.c) expects a length from f_gets(), FatFs returns a pointer: "
       "\"test -c key\" hangs the terminal task if /config.cfg exists"){
     openTerminal();
     fs_addText("/config.cfg", "key = value\n");
@@ -329,16 +329,44 @@ TEST(atoiFP_too_large_is_zero){
 }
 
 //The build has to keep the system headers' LITTLE_ENDIAN macros away from utilH's enum (ModulesGlue/utilH_build.c).
-//utilH's names are swapped: its LITTLE_ENDIAN (0) reads the high byte first. Nothing in the Fibernet uses the functions
-TEST(byte_order_helpers_as_they_are){
+//In utilH as committed the names are swapped: its LITTLE_ENDIAN (0) reads the high byte first. The fix (not committed
+//in the library yet) puts them right; both states are checked. Nothing in the Fibernet uses the functions
+TEST(byte_order_helpers){
     enum{ UTILH_LITTLE = 0, UTILH_BIG = 1 };
+    int lowByteFirst = UTILH_FIXED ? UTILH_LITTLE : UTILH_BIG, highByteFirst = UTILH_FIXED ? UTILH_BIG : UTILH_LITTLE;
     uint8_t data[4] = {0, 0x12, 0x34, 0};
-    CHECK_EQ(get16BitWord(data, 1, UTILH_LITTLE), 0x1234);
-    CHECK_EQ(get16BitWord(data, 1, UTILH_BIG), 0x3412);
-    set16BitWord(data, 1, UTILH_LITTLE, 0xabcd);
+    CHECK_EQ(get16BitWord(data, 1, highByteFirst), 0x1234);
+    CHECK_EQ(get16BitWord(data, 1, lowByteFirst), 0x3412);
+    set16BitWord(data, 1, highByteFirst, 0xabcd);
     CHECK_MEM(data, "\x00\xab\xcd\x00", 4);
-    set16BitWord(data, 1, UTILH_BIG, 0xabcd);
+    set16BitWord(data, 1, lowByteFirst, 0xabcd);
     CHECK_MEM(data, "\x00\xcd\xab\x00", 4);
+}
+
+//bit 0 of a byte: read as 0 by the library as committed ("> 1")
+TEST(bit_helpers){
+    uint8_t data[2] = {0x01, 0x83};
+    CHECK_EQ(getBit(data, 0), UTILH_FIXED ? 1 : 0);
+    CHECK_EQ(getBit(data, 1), 0);
+    CHECK_EQ(getBit(data, 8), UTILH_FIXED ? 1 : 0);
+    CHECK_EQ(getBit(data, 9), 1);
+    CHECK_EQ(getBit(data, 15), 1);
+    setBit(data, 3, 1);
+    setBit(data, 15, 0);
+    CHECK_MEM(data, "\x09\x03", 2);
+}
+
+//TTerm's letter helpers: as committed they miss the ends of the alphabet ('z' as letter, 'A' and 'Z' to lower case)
+TEST(letter_helpers){
+    CHECK(isACIILetter('a') && isACIILetter('y') && isACIILetter('A') && isACIILetter('Z') && isACIILetter('~'));
+    CHECK(!isACIILetter('0') && !isACIILetter('[') && !isACIILetter(';') && !isACIILetter('{'));
+    CHECK_EQ(isACIILetter('z') != 0, TTERM_FIXED);
+    CHECK_EQ(toLowerCase('B'), 'b');
+    CHECK_EQ(toLowerCase('Y'), 'y');
+    CHECK_EQ(toLowerCase('b'), 'b');
+    CHECK_EQ(toLowerCase('1'), '1');
+    CHECK_EQ(toLowerCase('A'), TTERM_FIXED ? 'a' : 'A');
+    CHECK_EQ(toLowerCase('Z'), TTERM_FIXED ? 'z' : 'Z');
 }
 
 //--------------------------------------------------------------------------------------------------------------- System.c

@@ -38,3 +38,6 @@ PIC32_SD_BL.X/nbproject/Makefile-*
 PIC32_SD_BL.X/disassembly/
 PIC32_SD_BL.X/.generated_files/
 
+
+version_gen/
+release/

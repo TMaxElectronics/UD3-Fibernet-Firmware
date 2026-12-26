@@ -27,6 +27,7 @@
 #include "UdpLink.h"
 #include "NetConfig.h"
 #include "LED.h"
+#include "version_info.h"
 
 struct min_context * COMMS_UDP;
 struct min_context * COMMS_UART;
@@ -52,6 +53,7 @@ void COMMS_init(){
     
     TERM_addCommand(CMD_ifconfig, "ifconfig", "displays network interface parameters", 0, &TERM_defaultList);
     TERM_addCommand(CMD_testAlarm, "testAlarm", "sends an alarm to the UD3", 0, &TERM_defaultList);
+    TERM_addCommand(CMD_version, "version", "firmware version and hardware", 0, &TERM_defaultList);
     TERM_addCommand(CMD_linkstat, "linkstat", "error counters of the links to the UD3 and the PC", 0, &TERM_defaultList);
     TERM_addCommand(CMD_boot, "boot", "Bootloader", 0, &TERM_defaultList);
     TERM_addCommand(CMD_echo, "echo", "echo echo", 0, &TERM_defaultList);
@@ -327,6 +329,21 @@ uint8_t CMD_linkstat(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
             serial->txBuffers, serial->txTimeouts, serial->txQueueFull, serial->txNoMemory);
     ttprintf("UDP send:     datagrams %u, refused by the IP stack %u\r\n", sent, failed);
     ttprintf("Heap:         free %u, lowest %u\r\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());
+    
+    return TERM_CMD_EXIT_SUCCESS;
+}
+
+//What this firmware is (the same values as in the discovery reply, version_info.h) and the hardware it runs on
+uint8_t CMD_version(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
+    if(argCount != 0){
+        ttprintf("shows the firmware's version and the hardware\r\nUsage:\r\n\tversion\r\n");
+        return (strcmp(args[0], "-?") == 0) ? TERM_CMD_EXIT_SUCCESS : TERM_CMD_EXIT_ERROR;
+    }
+    
+    const uint8_t * mac = FreeRTOS_GetMACAddress();
+    ttprintf("Fibernet firmware %s\r\n", FIBERNET_FW_DESCRIPTION);
+    ttprintf("Built %s %s\r\n", FIBERNET_BUILD_DATE, FIBERNET_BUILD_TIME);
+    ttprintf("Hardware: %s, MAC %02x:%02x:%02x:%02x:%02x:%02x, SN %s\r\n", FIBERNET_HW_TARGET, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], UD3_getSerial());
     
     return TERM_CMD_EXIT_SUCCESS;
 }

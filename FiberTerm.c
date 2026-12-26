@@ -14,6 +14,7 @@
 #include "FiberTerm.h"
 #include "SerialLink.h"
 #include "AppConfig.h"
+#include "version_info.h"
 
 //the UART terminal; also used by libraries for debug output (TTerm_config.h)
 TERMINAL_HANDLE * TERM_handle = NULL;
@@ -135,5 +136,7 @@ const char * FIBER_printBanner(void * handlePtr){
     for(line = 0; line < sizeof(FIBER_banner) / sizeof(FIBER_banner[0]); line++){
         ttprintfEcho("%s\r\n", FIBER_banner[line]);
     }
+    //what this firmware is (version_info.h), as the "version" command says it
+    ttprintfEcho("  Fibernet firmware %s\r\n", FIBERNET_FW_DESCRIPTION);
     return "";
 }

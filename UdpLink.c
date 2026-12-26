@@ -17,6 +17,7 @@
 #include "SerialLink.h"
 #include "UD3.h"
 #include "NetConfig.h"
+#include "version_info.h"
 #include "LED.h"
 
 #if COMMS_UDP_BUFFER_SIZE < MIN_FORWARD_BUFFER_SIZE
@@ -191,8 +192,10 @@ void UDP_discoverTask(void * params){
                 char * IPAdrr = pvPortMalloc(NETCFG_IP_TEXT_SIZE);
                 if(response != NULL && IPAdrr != NULL){
                     const uint8_t * MACAdrr = FreeRTOS_GetMACAddress();
+                    //the fields this firmware has always sent, then the terminal and the UD3's state, then the
+                    //firmware's version (version_info.h). Hosts skip the fields they don't know
                     NETCFG_getIpText(IPAdrr);
-                    int length = snprintf(response, FIND_MAX_RESPONSE_SIZE, "FIND=1;IP=%s;HWADDR=%02x:%02x:%02x:%02x:%02x:%02x;DeviceName=%s;SN=%s;deviceType=UD3;FiberTerm=1;UD3State=%s;", IPAdrr, MACAdrr[0], MACAdrr[1], MACAdrr[2], MACAdrr[3], MACAdrr[4], MACAdrr[5], UD3_getName(), UD3_getSerial(), UD3_getStateName());
+                    int length = snprintf(response, FIND_MAX_RESPONSE_SIZE, "FIND=1;IP=%s;HWADDR=%02x:%02x:%02x:%02x:%02x:%02x;DeviceName=%s;SN=%s;deviceType=UD3;FiberTerm=1;UD3State=%s;" FIBERNET_VERSION_FIND_FIELDS, IPAdrr, MACAdrr[0], MACAdrr[1], MACAdrr[2], MACAdrr[3], MACAdrr[4], MACAdrr[5], UD3_getName(), UD3_getSerial(), UD3_getStateName());
                     if(length >= FIND_MAX_RESPONSE_SIZE) length = FIND_MAX_RESPONSE_SIZE - 1;
 
                     //answer from the data socket, so the host sees the port it has to talk to

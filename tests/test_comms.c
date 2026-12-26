@@ -477,7 +477,9 @@ TEST(find_query_is_answered_from_the_data_socket){
     CHECK_EQ(discovery->local.sin_port, FreeRTOS_htons(50022));
     CHECK_EQ(discovery->sentCount, 0);
     CHECK_EQ(data->sentCount, 1);
-    CHECK_STR(data->tx, "FIND=1;IP=192.168.1.42;HWADDR=de:ad:be:ef:00:01;DeviceName=My coil;SN=1a2b3c4d;deviceType=UD3;FiberTerm=1;UD3State=ok;");
+    CHECK_STR(data->tx, "FIND=1;IP=192.168.1.42;HWADDR=de:ad:be:ef:00:01;DeviceName=My coil;SN=1a2b3c4d;deviceType=UD3;FiberTerm=1;UD3State=ok;"
+            //the firmware's version (the tests are built with stubs/version_gen.h and stubs/version_time.h)
+            "FwVersion=0.8;FwBuild=custom;FwCommit=dd58f81;FwAhead=65;FwDirty=1;HwTarget=PIC32MX270F256B;BuildTime=Dec  5 2026 00:40:12;");
     CHECK_EQ(data->sent[0].to.sin_port, CLIENT.sin_port);
     CHECK_EQ(ConnectionStats.findPacketsTotal, 1);
     CHECK_EQ(heap_blocks(), blocks + 1);
@@ -751,4 +753,57 @@ TEST(linkstat_sets_the_receive_priority){
     CHECK_EQ(uart_rxDmaPriority, 1);
     CHECK_CONTAINS(uart_text, "Usage:");
     uart_rxDmaPriority = 3;
+}
+
+//------------------------------------------------------------------------------------------------------------- version
+//every field of the discovery reply is "key=value;": no value has a ';' or '=' in it, and Teslaterm finds each key once
+TEST(find_reply_fields_are_well_formed){
+    static const char * const KEYS[] = {"FIND", "IP", "HWADDR", "DeviceName", "SN", "deviceType", "FiberTerm", "UD3State",
+            "FwVersion", "FwBuild", "FwCommit", "FwAhead", "FwDirty", "HwTarget", "BuildTime"};
+    setup();
+    strcpy(UD3_name, "0123456789abcdef");               //the longest name and serial number
+    strcpy(UD3_sn, "ffffffff");
+    net_ip = FreeRTOS_inet_addr("255.255.255.255");
+    Socket_t data = runDataHandler();
+    runDiscovery("FINDReq=1;", 11);
+    CHECK_EQ(data->sentCount, 1);
+    CHECK(data->sent[0].length < FIND_MAX_RESPONSE_SIZE);
+    CHECK_EQ(data->sent[0].length, strlen((char *) data->tx));
+    
+    char reply[FIND_MAX_RESPONSE_SIZE];
+    strcpy(reply, (char *) data->tx);
+    CHECK_EQ(reply[strlen(reply) - 1], ';');
+    unsigned count = 0;
+    for(char * field = strtok(reply, ";"); field != NULL; field = strtok(NULL, ";")){
+        char * equals = strchr(field, '=');
+        CHECK(equals != NULL);
+        CHECK(strchr(equals + 1, '=') == NULL);
+        CHECK(count < sizeof(KEYS) / sizeof(KEYS[0]));
+        CHECK_EQ(strlen(KEYS[count]), (size_t) (equals - field));
+        CHECK_EQ(strncmp(field, KEYS[count], equals - field), 0);
+        CHECK(equals[1] != 0);
+        count++;
+    }
+    CHECK_EQ(count, sizeof(KEYS) / sizeof(KEYS[0]));
+}
+
+TEST(version_command){
+    setup();
+    memcpy(net_mac, "\xde\xad\xbe\xef\x00\x01", 6);
+    strcpy(UD3_sn, "1a2b3c4d");
+    command("version");
+    CHECK_CONTAINS(uart_text, "Fibernet firmware custom, based on 0.8 (+65, dd58f81, modified)\r\n"
+            "Built Dec  5 2026 00:40:12\r\n"
+            "Hardware: PIC32MX270F256B, MAC de:ad:be:ef:00:01, SN 1a2b3c4d\r\n");
+    uart_clearText();
+    command("version now");
+    CHECK_CONTAINS(uart_text, "Usage:");
+}
+
+//the start screen names the firmware below the logo
+TEST(start_screen_names_the_firmware){
+    setup();
+    uart_clearText();
+    FIBER_printBanner(TERM_handle);
+    CHECK_CONTAINS(uart_text, ">*\x1b[0m\r\n  Fibernet firmware custom, based on 0.8 (+65, dd58f81, modified)\r\n");
 }

@@ -69,8 +69,12 @@ int NETCFG_loadFile(const char * path){
 void NETCFG_setMacFromSerial(uint32_t serial){
 #ifndef configUSE_DEFAULT_MAC
     //copy the data to the mac adress array. Only possible before the network is started: if the ID
-    //arrives late we keep the default MAC address
+    //arrives late we keep the default MAC address.
+    //The check and the write are one step for NETCFG_startStack (another task): otherwise the address could change
+    //between the start of the IP stack (which copies it) and ETH_init (which writes it into the LAN9250)
+    taskENTER_CRITICAL();
     if(!networkStarted) memcpy(&MAC_ADDRESS[2], &serial, 4);
+    taskEXIT_CRITICAL();
 #endif
 }
 
@@ -85,7 +89,10 @@ void NETCFG_getIpText(char * dst){
 }
 
 void NETCFG_startStack(void){
+    //from here on MAC_ADDRESS doesn't change any more (see NETCFG_setMacFromSerial)
+    taskENTER_CRITICAL();
     networkStarted = pdTRUE;
+    taskEXIT_CRITICAL();
     FreeRTOS_IPInit(IP_ADDRESS, NETMASK, GATEWAYIP, DNSIP, MAC_ADDRESS);
 }
 

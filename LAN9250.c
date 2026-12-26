@@ -104,7 +104,8 @@ void ETH_init(){
     SERIAL_printDebug("Phy is in %s mode\r\n", ((ETH_readPhy(LAN9250_PHY_SPECIAL_MODES) & 0x400) != 0) ? "fiber" : "copper");
     
     //write config registers
-    ETH_writeMacAddress((uint8_t *) NETCFG_getMac());
+    //the address the IP stack was started with (ETH_init runs in the IP task)
+    ETH_writeMacAddress((uint8_t *) FreeRTOS_GetMACAddress());
     
     //set the SPI clock to the maximum possible
     SPI_setCLKFreq(ETH_spi, 24000000);

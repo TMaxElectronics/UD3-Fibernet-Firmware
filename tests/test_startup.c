@@ -14,6 +14,7 @@
 #include "min.h"
 #include "min_id.h"
 #include "startup.h"
+#include "Boot.h"
 #include "NetConfig.h"
 #include "UD3.h"
 #include "Bootfile.h"
@@ -48,6 +49,7 @@ static void fromUD3(const void * payload, unsigned length){
     min_poll(COMMS_UART, frame.data, frame.length);
 }
 static void onDelay(TickType_t ticks){
+    if(ticks < 10) return;                          //the single ticks in which a bootloader probe waits for its answer
     delays++;
     if(uart_queuedCount > 60) uart_queuedCount = 0;
     if(delays == answerAfter) fromUD3(ID_RESPONSE, sizeof(ID_RESPONSE));
@@ -66,6 +68,45 @@ static void boot(void){
     uart_clearText();
 }
 static void start(void){ boot(); task_run("startTsk"); }
+//the task that watches the UD3 after the start-up, for this many of its rounds (one every 500 ms)
+static void monitor(unsigned rounds){
+    stopAfter = delays + rounds;
+    task_run("ud3mon");
+}
+
+//---- the UD3's bootloader on the serial link: answers the probe (a "sync" packet) with "error: data"
+static const uint8_t PROBE[7] = {0x01, 0x35, 0x00, 0x00, 0xca, 0xff, 0x17};
+static const uint8_t PROBE_ANSWER[7] = {0x01, 0x04, 0x00, 0x00, 0xfb, 0xff, 0x17};
+static unsigned bootloaderRuns, probes, probeAnswerRead;
+static void bootloaderWrite(const uint8_t * data, uint32_t length, unsigned freeAfterSend){
+    CHECK_EQ(length, sizeof(PROBE));
+    CHECK_MEM(data, PROBE, sizeof(PROBE));
+    CHECK_EQ(freeAfterSend, 1);
+    probes++;
+    probeAnswerRead = 0;
+}
+static uint32_t bootloaderRead(uint8_t * dst, uint32_t length){
+    if(!bootloaderRuns) return 0;
+    //the answer arrives in two parts
+    uint32_t part = probeAnswerRead == 0 ? 3 : sizeof(PROBE_ANSWER) - probeAnswerRead;
+    if(part > length) part = length;
+    memcpy(dst, &PROBE_ANSWER[probeAnswerRead], part);
+    probeAnswerRead += part;
+    return part;
+}
+static void connectBootloader(unsigned runs){
+    bootloaderRuns = runs;
+    uart_onRawWrite = bootloaderWrite;
+    uart_onRawRead = bootloaderRead;
+}
+static unsigned idRequests(void){
+    MinFrame request = minFrame_plain(MIN_ID_EVENT, "\x01", 1);
+    unsigned requests = 0;
+    for(unsigned i = 0; i < uart_queuedCount; i++){
+        requests += uart_queued[i].length == request.length && memcmp(uart_queued[i].data, request.data, request.length) == 0;
+    }
+    return requests;
+}
 
 //counts the alarms with this text queued for the UD3
 static unsigned alarmCount(const char * text){
@@ -100,8 +141,10 @@ TEST(ud3_id_sets_mac_name_and_serial_number){
     CHECK_STR(UD3_sn, SERIAL_TEXT);
     CHECK_MEM(net_mac, SERIAL_MAC, 6);
     CHECK_EQ(net_initCount, 1);
-    CHECK_EQ(led_waitingForID, 0);
     CHECK(task_exists("ftp Task") && task_exists("udpRecv") && task_exists("udpDisc") && task_exists("paCcount"));
+    CHECK_STR(UD3_getStateName(), "ok");
+    monitor(1);
+    CHECK_EQ(led_waitingForID, 0);
     CHECK_EQ(alarmCount("FiberNet networking started"), 1);
 }
 
@@ -121,24 +164,136 @@ TEST(network_starts_without_the_ud3_after_10_seconds){
     fs_addText("/config.ini", "");
     boot();
     TickType_t begin = rtos_ticks;
-    stopAfter = 1 + 100 + 1;
+    CHECK_STR(UD3_getStateName(), "waiting");
     task_run("startTsk");
     CHECK_EQ(net_initCount, 1);
     CHECK_MEM(net_mac, DEFAULT_MAC, 6);
-    CHECK_EQ(rtos_ticks - begin, 200 + 10000 + 500);
+    CHECK_EQ(rtos_ticks - begin, 200 + 10000);
     CHECK_EQ(led_waitingForID, 1);
     CHECK(task_exists("ftp Task"));
+    CHECK(task_exists("ud3mon"));
+    CHECK_STR(UD3_getStateName(), "noid");
 }
 
 TEST(late_id_keeps_the_mac_address){
     fs_addText("/config.ini", "");
     answerAfter = 1 + 100 + 3;
     start();
+    CHECK_EQ(deviceReady, 0);
+    monitor(5);
     CHECK_EQ(deviceReady, 1);
+    CHECK_STR(UD3_getStateName(), "ok");
     CHECK_STR(UD3_name, "Test coil");
     CHECK_STR(UD3_sn, SERIAL_TEXT);
     CHECK_MEM(MAC_ADDRESS, DEFAULT_MAC, 6);
     CHECK_EQ(led_waitingForID, 0);
+}
+
+//----------------------------------------------------------------------------------------- watching the UD3 afterwards
+//a UD3 that never answered: the ID is still asked for twice a second, except in the rounds with a bootloader probe
+TEST(silent_ud3_is_asked_for_its_id_and_probed){
+    fs_addText("/config.ini", "");
+    start();
+    connectBootloader(0);
+    uart_queuedCount = 0;
+    unsigned flushes = uart_flushes;
+    monitor(20);                                    //10 s: probes at 0 s and 5 s
+    CHECK_EQ(probes, 2);
+    CHECK_EQ(idRequests(), 18);
+    CHECK_EQ(uart_flushes, flushes + 4);            //raw mode entered and left for each probe
+    CHECK_EQ(SERIAL_isRawMode(), 0);
+    CHECK_STR(UD3_getStateName(), "noid");
+    CHECK_EQ(led_waitingForID, 1);
+}
+
+TEST(bootloader_that_answers_the_probe_is_reported){
+    fs_addText("/config.ini", "");
+    start();
+    connectBootloader(1);
+    monitor(1);
+    CHECK_EQ(probes, 1);
+    CHECK_STR(UD3_getStateName(), "bootloader");
+    CHECK_EQ(net_initCount, 1);
+    //the firmware is flashed and starts: its first frame ends the state, its ID makes it "ok"
+    bootloaderRuns = 0;
+    fromUD3("\x04", 1);
+    CHECK_STR(UD3_getStateName(), "noid");
+    fromUD3(ID_RESPONSE, sizeof(ID_RESPONSE));
+    CHECK_STR(UD3_getStateName(), "ok");
+    monitor(12);
+    CHECK_EQ(probes, 1);
+}
+
+//the probe waits 100 ms for the answer
+TEST(probe_gives_up_after_100_ms){
+    boot();
+    connectBootloader(0);
+    TickType_t begin = rtos_ticks;
+    CHECK_EQ(BOOT_probeBootloader(), 0);
+    CHECK_EQ(rtos_ticks - begin, 100);
+    bootloaderRuns = 1;
+    begin = rtos_ticks;
+    CHECK_EQ(BOOT_probeBootloader(), 1);
+    CHECK_EQ(rtos_ticks - begin, 1);                //(the second part of the answer comes one tick later)
+    CHECK_EQ(heap_blocks() > 0, 1);
+}
+
+//a UD3 that answers is never probed. While it is quiet (no host connected) it is asked for its ID after 2 s
+TEST(quiet_ud3_is_asked_again_and_not_probed){
+    fs_addText("/config.ini", "");
+    answerAfter = 5;
+    start();
+    connectBootloader(1);
+    uart_queuedCount = 0;
+    monitor(4);                                     //0 to 1.5 s after its last frame
+    CHECK_EQ(idRequests(), 0);
+    monitor(2);
+    CHECK_EQ(idRequests(), 2);
+    fromUD3(ID_RESPONSE, sizeof(ID_RESPONSE));      //its answer
+    uart_queuedCount = 0;
+    monitor(3);
+    CHECK_EQ(idRequests(), 0);
+    CHECK_EQ(probes, 0);
+    CHECK_STR(UD3_getStateName(), "ok");
+}
+
+//a UD3 that stops answering is "lost" after 10 s. That changes nothing on the network side
+TEST(ud3_that_goes_silent_is_lost_and_comes_back){
+    fs_addText("/config.ini", "");
+    answerAfter = 5;
+    start();
+    connectBootloader(0);
+    monitor(19);
+    CHECK_STR(UD3_getStateName(), "ok");
+    CHECK_EQ(probes, 0);
+    monitor(3);
+    CHECK_STR(UD3_getStateName(), "lost");
+    CHECK_EQ(led_waitingForID, 1);
+    CHECK_EQ(probes, 1);
+    CHECK_EQ(deviceReady, 1);
+    CHECK_STR(UD3_name, "Test coil");
+    CHECK_STR(UD3_sn, SERIAL_TEXT);
+    CHECK_MEM(net_mac, SERIAL_MAC, 6);
+    CHECK_EQ(net_initCount, 1);
+    CHECK_EQ(net_dhcpRestarts, 0);
+    //any frame brings it back
+    fromUD3("\x04", 1);
+    CHECK_STR(UD3_getStateName(), "ok");
+    monitor(1);
+    CHECK_EQ(led_waitingForID, 0);
+}
+
+//...and if its bootloader answers then (a flash that went wrong), that is reported
+TEST(lost_ud3_in_its_bootloader_is_reported){
+    fs_addText("/config.ini", "");
+    answerAfter = 5;
+    start();
+    connectBootloader(1);
+    monitor(22);
+    CHECK_STR(UD3_getStateName(), "bootloader");
+    CHECK_STR(UD3_name, "Test coil");
+    fromUD3(ID_RESPONSE, sizeof(ID_RESPONSE));
+    CHECK_STR(UD3_getStateName(), "ok");
 }
 
 TEST(bad_id_responses_are_ignored){

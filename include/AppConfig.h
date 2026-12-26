@@ -27,6 +27,11 @@
 #define APP_TASK_STARTUP_STACK      (configMINIMAL_STACK_SIZE + 400)
 #define APP_TASK_STARTUP_PRIO       (tskIDLE_PRIORITY + 2)
 
+//(started when the start-up task ends; sends the ID requests and probes for the UD3's bootloader)
+#define APP_TASK_UD3_MONITOR_NAME   "ud3mon"
+#define APP_TASK_UD3_MONITOR_STACK  (configMINIMAL_STACK_SIZE + 25)
+#define APP_TASK_UD3_MONITOR_PRIO   (tskIDLE_PRIORITY + 1)
+
 #define APP_TASK_ETH_NAME           "ethTask"
 #define APP_TASK_ETH_STACK          (configMINIMAL_STACK_SIZE + 125)
 #define APP_TASK_ETH_PRIO           (tskIDLE_PRIORITY + 2)
@@ -86,6 +91,17 @@
 //how often we ask for the ID while waiting, and afterwards in the background
 #define ID_REQUEST_INTERVAL_MS  100
 #define ID_RETRY_INTERVAL_MS    500
+
+//------------------------------------------------------------------------------------------ watching the UD3 (UD3.c)
+//The monitor task runs every ID_RETRY_INTERVAL_MS. An idle UD3 without a host sends nothing by itself, so after this
+//much silence we ask for its ID again in every round (it answers within milliseconds)...
+#define UD3_PING_AFTER_MS       2000
+//...and after this much silence it counts as lost (15 or more requests without any frame from it)
+#define UD3_LOST_TIMEOUT_MS     10000
+//a silent UD3 (never answered, or lost) is asked this often whether its bootloader is running, and how long we
+//wait for the bootloader's answer (it answers right after the packet)
+#define UD3_PROBE_INTERVAL_MS   5000
+#define UD3_PROBE_WAIT_MS       100
 
 //--------------------------------------------------------------------------------------------------- buffer sizes
 //receive buffer of the data socket: the longest MIN frame on the wire (255 payload bytes, all of them stuffed), the

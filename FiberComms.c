@@ -68,7 +68,14 @@ static void COMMS_forwardToClient(uint8_t * min_payload, uint16_t len_payload){
 
 //handle incoming MIN frames (except for transport frames from UDP as those are forwarded immediately)
 void min_application_handler(uint8_t min_id, uint8_t * min_payload, uint16_t len_payload, void * port){
-    if(!UD3_isReady()) if(UD3_handleStartupFrame(min_id, min_payload, len_payload, port)) return;
+    //every valid frame from the UD3 shows that it is alive
+    if(port == COMMS_UART) UD3_frameReceived();
+    
+    if(!UD3_isReady()){
+        if(UD3_handleStartupFrame(min_id, min_payload, len_payload, port)) return;
+    }else{
+        if(UD3_handleMonitorFrame(min_id, min_payload, len_payload, port)) return;
+    }
     
     if(min_id == MIN_ID_FORWARD){ //frame needs to be forwarded
         if(port == COMMS_UDP){

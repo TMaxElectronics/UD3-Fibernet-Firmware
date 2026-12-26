@@ -35,7 +35,7 @@ static struct{
     unsigned pendingLength;
     uint8_t answer[64];
     unsigned answerLength, answerRead;
-    unsigned entered, left, commands, sizeQueries, programmed, longest, borrowed;
+    unsigned entered, left, commands, sizeQueries, programmed, longest, borrowed, syncs;
     //faults
     int silent, corruptRow, firstStatus;
     unsigned answerDelay;       //the answer arrives after this many tries to read it
@@ -121,6 +121,10 @@ static void ud3Write(const uint8_t * packet, uint32_t length, unsigned freeAfter
         }
         case 0x3b:      //exit
             ud3.left++;
+            break;
+        case 0x35:      //sync, outside of a session (the probe): "error: data"
+            ud3.syncs++;
+            answer(4, NULL, 0);
             break;
         default: FAIL("unknown bootloader command 0x%02x", packet[1]);
     }
@@ -387,6 +391,36 @@ TEST(flash_while_another_one_runs_is_refused){
     CHECK_EQ(BOOT_flashUD3("/fw.cyacd", NULL), BOOT_RESULT_DONE);       //free again afterwards...
     CHECK_EQ(BOOT_flashUD3("/no.cyacd", NULL), BOOT_RESULT_NO_FILE);    //...also after one that didn't start
     CHECK_EQ(BOOT_flashUD3("/fw.cyacd", NULL), BOOT_RESULT_DONE);
+}
+
+//the bootloader probe (a silent UD3 is asked whether its bootloader runs) never gets into a flash
+static int probeResult = 99;
+static void probeNow(TickType_t ticks){
+    if(ticks == 3000) probeResult = BOOT_probeBootloader();
+}
+
+TEST(probe_is_refused_while_a_flash_runs){
+    imageStart("\r\n");
+    imageRow(0, 20, 288, "\r\n");
+    rtos_onDelay = probeNow;
+    CHECK_EQ(flash(), CYRET_SUCCESS);
+    CHECK_EQ(probeResult, -1);
+    CHECK_EQ(ud3.syncs, 0);
+    CHECK_EQ(BOOT_isFlashRunning(), 0);
+}
+
+//the probe is a packet the bootloader accepts (start, length, checksum, end) and answers outside of a session
+TEST(probe_is_answered_by_the_bootloader){
+    setup();
+    unsigned blocks = heap_blocks();
+    CHECK_EQ(BOOT_probeBootloader(), 1);
+    CHECK_EQ(ud3.syncs, 1);
+    CHECK_EQ(ud3.entered, 0);
+    CHECK_EQ(SERIAL_isRawMode(), 0);
+    CHECK_EQ(heap_blocks(), blocks);
+    ud3.silent = 1;
+    CHECK_EQ(BOOT_probeBootloader(), 0);
+    CHECK_EQ(BOOT_isFlashRunning(), 0);
 }
 
 //with too little heap the flash fails at some point, but it must not crash, leak or leave the serial link in raw mode

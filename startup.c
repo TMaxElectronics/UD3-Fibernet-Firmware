@@ -102,12 +102,9 @@ static void STARTUP_task(void * params){
     //inform the UD3
     COMMS_pushAlarm(ALARM_PRIO_INFO, UD3_isReady() ? "FiberNet networking started" : "FiberNet networking started without UD3 ID (default MAC)", ALARM_NO_VALUE);
     
-    //keep asking if the UD3 didn't answer yet. Until it does, frames from the UD3 aren't forwarded (UD3_handleStartupFrame)
-    while(!UD3_isReady()){
-        min_send_frame(COMMS_UART, MIN_ID_EVENT, (uint8_t *) "\x01", 1);
-        vTaskDelay(pdMS_TO_TICKS(ID_RETRY_INTERVAL_MS));
-    }
-    LED_setWaitingForID(pdFALSE);
+    //From here on the monitor task watches the UD3: it keeps asking if the UD3 didn't answer yet (until it does,
+    //frames from the UD3 aren't forwarded, see UD3_handleStartupFrame), and notices when the UD3 goes silent later
+    UD3_startMonitor();
     
     //kill ourselves, as our job is done. Nice
     vTaskDelete(NULL);

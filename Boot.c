@@ -66,6 +66,8 @@ static BOOT_RESULT BOOT_runFlash(const char * path, uint16_t * flashResult);
 
 //set while a flash runs: the serial link, the Cypress host's state and the log file exist only once
 static volatile unsigned BOOT_flashRunning = 0;
+//set while the bootloader probe has the serial link (BOOT_probeBootloader): a flash waits for its end
+static volatile unsigned BOOT_probeRunning = 0;
 
 BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult){
     //only one flash at a time
@@ -75,10 +77,68 @@ BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult){
     taskEXIT_CRITICAL();
     if(busy) return BOOT_RESULT_BUSY;
     
+    //a probe that is asking for the bootloader right now is through after UD3_PROBE_WAIT_MS; no new one starts
+    while(BOOT_probeRunning) vTaskDelay(1);
+    
     BOOT_RESULT result = BOOT_runFlash(path, flashResult);
     
     BOOT_flashRunning = 0;
     return result;
+}
+
+unsigned BOOT_isFlashRunning(void){
+    return BOOT_flashRunning;
+}
+
+/*
+ * The probe is the bootloader's "Sync" command (0x35) as a complete packet: start 0x01, command, length 0 (2 bytes),
+ * checksum (2 bytes, two's complement of the sum of the bytes before it), end 0x17.
+ *  - A bootloader that waits for a host (no valid firmware, or sent there with the "bootloader" command) is not
+ *    in a session, so it doesn't run the command and answers "error: data" (01 04 00 00 FB FF 17) and keeps waiting.
+ *    Any well formed answer packet counts. ("Enter bootloader" must NOT be used here: it would keep a bootloader
+ *    that only waits its 4 s after a reset from starting the firmware.)
+ *  - A bootloader in those 4 s after a reset answers the same way, ends its wait and starts the firmware at once.
+ *  - The UD3's firmware reads the 7 bytes as noise between MIN frames (no 0xAA 0xAA 0xAA header) and ignores them.
+ */
+static const uint8_t BOOT_probePacket[] = {0x01, 0x35, 0x00, 0x00, 0xCA, 0xFF, 0x17};
+//shortest packet the bootloader sends: start, status, length (2), checksum (2), end
+#define BOOT_PROBE_ANSWER_SIZE 7
+
+static unsigned BOOT_probe(void){
+    uint8_t answer[BOOT_PROBE_ANSWER_SIZE];
+    uint32_t received = 0;
+    
+    //the answer is not a MIN frame: read the link ourselves (frames from and to the UD3 are dropped meanwhile)
+    SERIAL_enterRawMode();
+    
+    if(BOOT_commWrite((uint8_t *) BOOT_probePacket, sizeof(BOOT_probePacket)) == CYRET_SUCCESS){
+        TickType_t start = xTaskGetTickCount();
+        while(1){
+            received += SERIAL_rawRead(&answer[received], sizeof(answer) - received);
+            if(received >= sizeof(answer)) break;
+            if((xTaskGetTickCount() - start) >= pdMS_TO_TICKS(UD3_PROBE_WAIT_MS)) break;
+            vTaskDelay(1);
+        }
+    }
+    
+    SERIAL_leaveRawMode();
+    
+    //a packet without data: start, any status, length 0, checksum, end
+    return received == sizeof(answer) && answer[0] == 0x01 && answer[2] == 0 && answer[3] == 0 && answer[6] == 0x17;
+}
+
+int BOOT_probeBootloader(void){
+    //not while a flash runs (a flash that starts while we probe waits for us)
+    taskENTER_CRITICAL();
+    unsigned busy = BOOT_flashRunning;
+    if(!busy) BOOT_probeRunning = 1;
+    taskEXIT_CRITICAL();
+    if(busy) return -1;
+    
+    unsigned answered = BOOT_probe();
+    
+    BOOT_probeRunning = 0;
+    return answered;
 }
 
 static BOOT_RESULT BOOT_runFlash(const char * path, uint16_t * flashResult){

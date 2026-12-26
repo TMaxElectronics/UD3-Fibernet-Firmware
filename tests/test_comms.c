@@ -461,10 +461,40 @@ TEST(find_query_is_answered_from_the_data_socket){
     CHECK_EQ(discovery->local.sin_port, FreeRTOS_htons(50022));
     CHECK_EQ(discovery->sentCount, 0);
     CHECK_EQ(data->sentCount, 1);
-    CHECK_STR(data->tx, "FIND=1;IP=192.168.1.42;HWADDR=de:ad:be:ef:00:01;DeviceName=My coil;SN=1a2b3c4d;deviceType=UD3;");
+    CHECK_STR(data->tx, "FIND=1;IP=192.168.1.42;HWADDR=de:ad:be:ef:00:01;DeviceName=My coil;SN=1a2b3c4d;deviceType=UD3;FiberTerm=1;UD3State=ok;");
     CHECK_EQ(data->sent[0].to.sin_port, CLIENT.sin_port);
     CHECK_EQ(ConnectionStats.findPacketsTotal, 1);
     CHECK_EQ(heap_blocks(), blocks + 1);
+}
+
+//the fields an older Teslaterm knows come first and are unchanged
+TEST(find_reports_a_ud3_that_did_not_answer){
+    setup();
+    deviceReady = 0;
+    Socket_t data = runDataHandler();
+    runDiscovery("FINDReq=1;", 11);
+    CHECK_CONTAINS(data->tx, "DeviceName=unknown UD3;SN=0;deviceType=UD3;FiberTerm=1;UD3State=waiting;");
+}
+
+//the monitor's own ID requests: their answers are not sent on to the PC, other event frames of the UD3 are
+static unsigned monitorRounds;
+static void stopMonitor(TickType_t ticks){ if(--monitorRounds == 0) task_stop(); }
+TEST(answers_to_the_monitors_id_requests_stay_here){
+    static const uint8_t ID_RESPONSE[28] = {1, 1};
+    MinFrame answer = minFrame_plain(MIN_ID_EVENT, ID_RESPONSE, sizeof(ID_RESPONSE));
+    setup();
+    Socket_t socket = connectClient();
+    fromUD3(&answer);                               //nobody here asked: forwarded
+    CHECK_EQ(socket->sentCount, 1);
+    monitorRounds = 6;                              //3 s of silence: it asks
+    rtos_onDelay = stopMonitor;
+    task_call(UD3_monitorTask, NULL);
+    rtos_onDelay = NULL;
+    CHECK(uart_queuedCount > 0);
+    fromUD3(&answer);
+    CHECK_EQ(socket->sentCount, 1);
+    fromUD3(&answer);
+    CHECK_EQ(socket->sentCount, 2);
 }
 
 TEST(find_other_packets_are_ignored){

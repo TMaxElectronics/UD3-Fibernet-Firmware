@@ -189,7 +189,7 @@ void UDP_discoverTask(void * params){
                 if(response != NULL && IPAdrr != NULL){
                     const uint8_t * MACAdrr = FreeRTOS_GetMACAddress();
                     NETCFG_getIpText(IPAdrr);
-                    int length = snprintf(response, FIND_MAX_RESPONSE_SIZE, "FIND=1;IP=%s;HWADDR=%02x:%02x:%02x:%02x:%02x:%02x;DeviceName=%s;SN=%s;deviceType=UD3;", IPAdrr, MACAdrr[0], MACAdrr[1], MACAdrr[2], MACAdrr[3], MACAdrr[4], MACAdrr[5], UD3_getName(), UD3_getSerial());
+                    int length = snprintf(response, FIND_MAX_RESPONSE_SIZE, "FIND=1;IP=%s;HWADDR=%02x:%02x:%02x:%02x:%02x:%02x;DeviceName=%s;SN=%s;deviceType=UD3;FiberTerm=1;UD3State=%s;", IPAdrr, MACAdrr[0], MACAdrr[1], MACAdrr[2], MACAdrr[3], MACAdrr[4], MACAdrr[5], UD3_getName(), UD3_getSerial(), UD3_getStateName());
                     if(length >= FIND_MAX_RESPONSE_SIZE) length = FIND_MAX_RESPONSE_SIZE - 1;
 
                     //answer from the data socket, so the host sees the port it has to talk to

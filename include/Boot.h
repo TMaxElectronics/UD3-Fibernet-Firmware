@@ -21,4 +21,12 @@ typedef enum{
 
 BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult);
 
+//1 while a flash uses the serial link
+unsigned BOOT_isFlashRunning(void);
+
+//Asks whether the UD3's Cypress bootloader is listening on the serial link: 1 it answered, 0 no answer within
+//UD3_PROBE_WAIT_MS, -1 not asked because a flash is running. Takes the serial link for that time (raw mode).
+//Only meant for a UD3 that is silent, see BOOT_probe in Boot.c for what it sends
+int BOOT_probeBootloader(void);
+
 #endif

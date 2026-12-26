@@ -17,10 +17,6 @@
 #include "FiberComms.h"
 #include "Boot.h"
 
-#define FTP_PERMISSION_ROOT 0xaa
-#define FTP_PERMISSION_ANONYMOUS 0xee
-#define FTP_PERMISSION_NONE 0
-
 static int FTP_generateDirlistEntry(FILINFO * fno, char * dst, size_t dstSize);
 
 //FTP arguments may contain spaces (FTP doesn't quote them), so we glue the arguments TTerm split up back together.
@@ -51,8 +47,9 @@ static uint8_t FTP_AUTH(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
 }
 
 /*
- * FTP User:
- * provides the username for the session
+ * FTP User and Pass:
+ * Clients send them, so the dialogue is answered, but there is no login: the server is meant for a closed network
+ * and every command works without one. Neither the name nor the password is looked at or stored.
  */
 static uint8_t FTP_USER(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     if(argCount != 1){
@@ -61,49 +58,22 @@ static uint8_t FTP_USER(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
     }
 
     FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
-
-    //store the username until we get the PASS command
-    char * tempUsr = pvPortMalloc(strlen(args[0]) + 1);
-    if(tempUsr == NULL){
-        ttprintf("451 Out of memory\r\n");
-        return TERM_CMD_EXIT_SUCCESS;
-    }
-    strcpy(tempUsr, args[0]);
-
-    //a second USER replaces the first one
-    if(client->currUSRBuffer != 0) vPortFree(client->currUSRBuffer);
-    client->currUSRBuffer = tempUsr;
+    client->userNameGiven = 1;
     ttprintf("331 User name okay, need password\r\n");
 
     return TERM_CMD_EXIT_SUCCESS;
 }
 
-/*
- * FTP Pass:
- * Provides the password for the user.
- * It requires the USER verb to be sent beforehand
- */
+//requires the USER verb to be sent beforehand
 static uint8_t FTP_PASS(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
-    if(argCount != 1 || client->currUSRBuffer == 0){
+    if(argCount != 1 || !client->userNameGiven){
         ttprintf("503 Send USER first\r\n");
-        client->privilegeLevel = FTP_PERMISSION_NONE;
         return TERM_CMD_EXIT_SUCCESS;
     }
 
-    //check if the client is logging in as the bootMaster, if so we elevate the permissions to FTP_PERMISSION_ROOT
-    if(strcmp(client->currUSRBuffer, "bootMaster") == 0 && strcmp(args[0], "ud3789") == 0){
-        client->privilegeLevel = FTP_PERMISSION_ROOT;
-    }else{
-        client->privilegeLevel = FTP_PERMISSION_ANONYMOUS;
-    }
-    client->state = FTP_AUTHENTICATED;
-
+    client->userNameGiven = 0;
     ttprintf("230 User logged in\r\n");
-
-    //free the username buffer
-    vPortFree(client->currUSRBuffer);
-    client->currUSRBuffer = 0;
 
     return TERM_CMD_EXIT_SUCCESS;
 }

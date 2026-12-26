@@ -248,7 +248,6 @@ static void FTP_clientTask(void *pvParameters){
 	FreeRTOS_closesocket(client->clientRX);
 
     //free other leftovers we might have
-    if(client->currUSRBuffer != 0) vPortFree(client->currUSRBuffer);
     vPortFree(client->cwdPath);
     vPortFree(client);
 

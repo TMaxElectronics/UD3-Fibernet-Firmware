@@ -16,13 +16,11 @@
 typedef enum{
     FTP_DISCONNECTED = 0,
     FTP_CONNECTED = 1,
-    FTP_AUTHENTICATED = 2,
 }FTP_STATE;
 
 typedef struct{
     FTP_STATE state;
-    char * currUSRBuffer;
-    uint8_t privilegeLevel;
+    uint8_t userNameGiven;      //USER was sent, PASS may follow (there is no login behind it, see FTP_USER)
     Socket_t clientRX;
     Socket_t clientTX;
     struct freertos_sockaddr clientAddr;

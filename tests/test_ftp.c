@@ -466,7 +466,7 @@ TEST(flash_no_log){ CHECK_STR(flashReply(BOOT_RESULT_NO_LOG), "550 Can't create 
 TEST(flash_busy){ CHECK_STR(flashReply(BOOT_RESULT_BUSY), "450 Another flash is running\r\n"); }
 TEST(flash_no_memory){ CHECK_STR(flashReply(BOOT_RESULT_NO_MEMORY), "451 Out of memory\r\n"); }
 
-//Today's behaviour, not necessarily wanted: the login (state, privilegeLevel) is stored but never checked
+//intended: the server is for a closed network, USER and PASS are answered but there is no login
 TEST(everything_works_without_a_login){
     fs_addText("/f", "x");
     CHECK_STR(session("DELE f\r\nFLASH x\r\n"), WELCOME "250 File deleted\r\n211 Finished\r\n");

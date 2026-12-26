@@ -13,6 +13,7 @@
 #include "task.h"
 #include "FreeRTOS_Sockets.h"
 #include "FreeRTOS_IP.h"
+#include "ff.h"
 #include "FiberComms.h"
 #include "TTerm_AC.h"
 
@@ -23,8 +24,8 @@
 //how often we try to open the data connection
 #define FTP_CONNECT_ATTEMPTS 2
 
-//buffer for the replies on the control connection
-#define FTP_PRINT_BUFFER_SIZE 256
+//buffer for the replies on the control connection: the longest one is PWD with the longest path FatFs handles
+#define FTP_PRINT_BUFFER_SIZE (FF_MAX_LFN + 1 + 32)
 
 static TermCommandDescriptor FTP_cmdListHead = {.nextCmd = 0};
 unsigned FTP_cmdsAdded = 0;
@@ -155,7 +156,12 @@ static uint32_t FTP_print(void * port, char * format, ...){
     va_end(arg);
 
     if(length < 0) length = 0;
-    if(length >= FTP_PRINT_BUFFER_SIZE) length = FTP_PRINT_BUFFER_SIZE - 1;
+    if(length >= FTP_PRINT_BUFFER_SIZE){
+        //cut off. A reply has to end with CR LF, or the client waits for the rest forever
+        length = FTP_PRINT_BUFFER_SIZE - 1;
+        buff[length - 2] = '\r';
+        buff[length - 1] = '\n';
+    }
 
     if(length > 0) FreeRTOS_send(((FTP_ClientHandle_t *) port)->clientRX, buff, length, 0);
 
@@ -175,6 +181,7 @@ static void FTP_clientTask(void *pvParameters){
     //the command line being received
     char * line = (char *) pvPortMalloc(TERM_INPUTBUFFER_SIZE);
     uint16_t lineLength = 0;
+    unsigned lineTooLong = 0;
 
     if(client->cwdPath != NULL && rxBuffer != NULL && line != NULL){
         memcpy(client->cwdPath, "/", 2);
@@ -196,13 +203,19 @@ static void FTP_clientTask(void *pvParameters){
                 for(int32_t i = 0; i < byteCount && client->state != FTP_DISCONNECTED; i++){
                     char c = (char) rxBuffer[i];
                     if(c == '\r' || c == '\n'){
-                        if(lineLength > 0){
+                        if(lineTooLong){
+                            //don't run the part that fitted: it would work on another file than the one named
+                            FTP_print((void*) client, "500 Line too long\r\n");
+                        }else if(lineLength > 0){
                             line[lineLength] = 0;
                             FTP_runLine(handle, line, lineLength);
-                            lineLength = 0;
                         }
+                        lineLength = 0;
+                        lineTooLong = 0;
                     }else if(lineLength < TERM_INPUTBUFFER_SIZE - 1){
                         line[lineLength++] = c;
+                    }else{
+                        lineTooLong = 1;
                     }
                 }
             }else if(byteCount < 0){

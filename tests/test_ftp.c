@@ -131,18 +131,40 @@ TEST(line_longer_than_the_buffer_does_not_overflow){
     char text[600] = "CWD ";
     memset(&text[4], 'x', 500);
     strcpy(&text[504], "\r\nNOOP\r\n");
-    CHECK_STR(session(text), WELCOME "550 No such directory\r\n200 OK\r\n");
+    CHECK_STR(session(text), WELCOME "500 Line too long\r\n200 OK\r\n");
 }
 
-XFAIL(line_longer_than_the_buffer_is_refused, "FTP_clientTask (FTP.c) cuts command lines at 127 characters and runs the "
-      "rest: STOR/DELE/FLASH with a long path work on another file than the one named"){
+//a line is not cut and run: STOR/DELE/FLASH would work on another file than the one named
+TEST(line_longer_than_the_buffer_is_refused){
     char text[300] = "DELE /", name[130] = "/";
     memset(&text[6], 'x', 200);
-    strcpy(&text[206], "\r\n");
-    memset(&name[1], 'x', 121);                         //what is left of the name
+    strcpy(&text[206], "\r\nNOOP\r\n");
+    memset(&name[1], 'x', 121);                         //what would be left of the name
     fs_addText(name, "another file");
-    session(text);
+    CHECK_STR(session(text), WELCOME "500 Line too long\r\n200 OK\r\n");
     CHECK(fs_exists(name));
+}
+
+TEST(longest_line_is_run){
+    char text[300] = "DELE /", name[130] = "/";
+    memset(&text[6], 'x', 121);                         //127 characters
+    strcpy(&text[127], "\r\n");
+    memset(&name[1], 'x', 121);
+    fs_addText(name, "the file");
+    CHECK_STR(session(text), WELCOME "250 File deleted\r\n");
+    CHECK(!fs_exists(name));
+}
+
+//the reply to PWD in a deep directory is complete
+TEST(pwd_with_the_longest_path){
+    char a[120] = "/", b[240], c[300], text[600], expected[600];
+    memset(&a[1], 'a', 100);
+    sprintf(b, "%s/", a); memset(&b[102], 'b', 100); b[202] = 0;
+    sprintf(c, "%s/", b); memset(&c[203], 'c', 52); c[255] = 0;      //255 characters
+    fs_addDir(a); fs_addDir(b); fs_addDir(c);
+    sprintf(text, "CWD %s\r\nCWD %s\r\nCWD %s\r\nPWD\r\n", &a[1], &b[102], &c[203]);
+    sprintf(expected, WELCOME "250 Directory changed\r\n250 Directory changed\r\n250 Directory changed\r\n257 \"%s\"\r\n", c);
+    CHECK_STR(session(text), expected);
 }
 
 TEST(no_memory_for_the_client_closes_the_connection){

@@ -369,6 +369,26 @@ TEST(flash_answer_too_late){
     CHECK_EQ(flash(), CYRET_ERR_COMM_MASK);
 }
 
+//the terminal ("boot") and every FTP client (FLASH) can start a flash, but there is one UD3 and one log file
+static BOOT_RESULT secondFlash = BOOT_RESULT_DONE;
+static void flashAgain(TickType_t ticks){
+    if(ticks == 3000) secondFlash = BOOT_flashUD3("/fw.cyacd", NULL);   //while the first one waits for the UD3's bootloader
+}
+
+TEST(flash_while_another_one_runs_is_refused){
+    imageStart("\r\n");
+    imageRow(0, 20, 288, "\r\n");
+    rtos_onDelay = flashAgain;
+    CHECK_EQ(flash(), CYRET_SUCCESS);
+    CHECK_EQ(secondFlash, BOOT_RESULT_BUSY);
+    CHECK_EQ(ud3.entered, 1);
+    CHECK_EQ(uart_queuedCount, 2);
+    rtos_onDelay = NULL;
+    CHECK_EQ(BOOT_flashUD3("/fw.cyacd", NULL), BOOT_RESULT_DONE);       //free again afterwards...
+    CHECK_EQ(BOOT_flashUD3("/no.cyacd", NULL), BOOT_RESULT_NO_FILE);    //...also after one that didn't start
+    CHECK_EQ(BOOT_flashUD3("/fw.cyacd", NULL), BOOT_RESULT_DONE);
+}
+
 //with too little heap the flash fails at some point, but it must not crash, leak or leave the serial link in raw mode
 TEST(flash_with_any_allocation_failing){
     imageStart("\r\n");

@@ -458,6 +458,9 @@ static uint8_t FTP_FLASH(TERMINAL_HANDLE * handle, uint8_t argCount, char ** arg
         case BOOT_RESULT_NO_LOG:
             ttprintf("550 Can't create the log file\r\n");
             break;
+        case BOOT_RESULT_BUSY:
+            ttprintf("450 Another flash is running\r\n");
+            break;
         default:
             ttprintf("451 Out of memory\r\n");
             break;

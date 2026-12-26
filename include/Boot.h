@@ -16,6 +16,7 @@ typedef enum{
     BOOT_RESULT_NO_FILE,        //the image couldn't be opened
     BOOT_RESULT_NO_LOG,         //the log couldn't be created
     BOOT_RESULT_NO_MEMORY,
+    BOOT_RESULT_BUSY,           //another flash is running (terminal and FTP can both start one)
 } BOOT_RESULT;
 
 BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult);

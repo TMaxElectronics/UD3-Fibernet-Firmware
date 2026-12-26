@@ -440,6 +440,7 @@ static const char * flashReply(BOOT_RESULT result){
 TEST(flash_without_argument){ CHECK_STR(session("FLASH\r\n"), WELCOME "504 Missing file name\r\n"); CHECK_EQ(flashCount, 0); }
 TEST(flash_no_file){ CHECK_STR(flashReply(BOOT_RESULT_NO_FILE), "550 File not found\r\n"); }
 TEST(flash_no_log){ CHECK_STR(flashReply(BOOT_RESULT_NO_LOG), "550 Can't create the log file\r\n"); }
+TEST(flash_busy){ CHECK_STR(flashReply(BOOT_RESULT_BUSY), "450 Another flash is running\r\n"); }
 TEST(flash_no_memory){ CHECK_STR(flashReply(BOOT_RESULT_NO_MEMORY), "451 Out of memory\r\n"); }
 
 //Today's behaviour, not necessarily wanted: the login (state, privilegeLevel) is stored but never checked

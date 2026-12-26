@@ -58,9 +58,29 @@ static uint32_t BOOT_stripLineEnd(char * line){
  * Writes a .cyacd image to the UD3: puts the UD3 into its bootloader and runs the Cypress bootloader host with the file.
  * A file that doesn't start with the header line of a .cyacd image is refused before anything is sent to the UD3.
  * The progress and result are written to /UD3_flash.log. Returns BOOT_RESULT_DONE once the flash has run (whatever its
- * result, see the log; *flashResult gets the CYRET code if it isn't NULL), or why it couldn't be started.
+ * result, see the log; *flashResult gets the CYRET code if it isn't NULL), or why it couldn't be started
+ * (BOOT_RESULT_BUSY: a flash started by another task is still running).
  */
+static BOOT_RESULT BOOT_runFlash(const char * path, uint16_t * flashResult);
+
+//set while a flash runs: the serial link, the Cypress host's state and the log file exist only once
+static volatile unsigned BOOT_flashRunning = 0;
+
 BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult){
+    //only one flash at a time
+    taskENTER_CRITICAL();
+    unsigned busy = BOOT_flashRunning;
+    BOOT_flashRunning = 1;
+    taskEXIT_CRITICAL();
+    if(busy) return BOOT_RESULT_BUSY;
+    
+    BOOT_RESULT result = BOOT_runFlash(path, flashResult);
+    
+    BOOT_flashRunning = 0;
+    return result;
+}
+
+static BOOT_RESULT BOOT_runFlash(const char * path, uint16_t * flashResult){
     FIL* fp = f_open(path, FA_READ);
     if(!fp) return BOOT_RESULT_NO_FILE;
     
@@ -191,6 +211,9 @@ uint8_t CMD_boot(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
             break;
         case BOOT_RESULT_NO_LOG:
             ttprintf("Can't create %s\r\n", BOOT_LOG_PATH);
+            break;
+        case BOOT_RESULT_BUSY:
+            ttprintf("Another flash is running\r\n");
             break;
         default:
             ttprintf("Out of memory\r\n");

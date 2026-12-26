@@ -46,4 +46,5 @@ void COMMS_pushAlarm(uint8_t level, char* message, int32_t value);
 //While the UD3 is flashed only the PC gets it
 void COMMS_sendDebugText(const char * text, uint32_t length);
 uint8_t CMD_testAlarm(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args);
+uint8_t CMD_linkstat(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args);
 #endif

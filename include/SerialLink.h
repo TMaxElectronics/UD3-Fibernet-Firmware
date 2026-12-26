@@ -45,4 +45,22 @@ void SERIAL_sendStringImmediate(char * data, unsigned newLine);
 void SERIAL_setBaud(uint32_t newBaud);
 uint32_t SERIAL_getBaud();
 
+//Counters since the start, for the "linkstat" command. Written by the send and receive tasks without a lock
+typedef struct{
+    uint32_t rxBytes;           //bytes taken out of the receive buffer and handed to MIN
+    uint32_t rxOverruns;        //the UART's receive FIFO ran over: bytes were lost
+    uint32_t rxFramingErrors;   //bytes without a stop bit
+    uint32_t rxDmaErrors;       //abort or address error of the receive DMA channel
+    uint32_t rxMaxPending;      //most bytes found waiting in the receive buffer (its size is UART_BUFFERSIZE: more are lost)
+    uint32_t txBuffers;         //buffers handed to the transmitter
+    uint32_t txTimeouts;        //of these: not sent within the time limit
+    uint32_t txQueueFull;       //buffers dropped because the send queue was full
+    uint32_t txNoMemory;        //buffers dropped because there was no memory for the queue element
+} SerialStats_t;
+const SerialStats_t * SERIAL_getStats(void);
+
+//Priority of the receive DMA channel (0 to 3, 3 is the highest). Can be changed while the link runs, to compare
+uint32_t SERIAL_getRxDmaPriority(void);
+void SERIAL_setRxDmaPriority(uint32_t priority);
+
 #endif

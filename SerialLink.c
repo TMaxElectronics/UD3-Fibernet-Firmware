@@ -53,6 +53,7 @@ static volatile unsigned SERIAL_rawModeSeen = 0;
 
 static UartHandle_t * SERIAL_uart;
 static QueueHandle_t SERIAL_sendQueue;
+static SerialStats_t SERIAL_stats;
 
 static void SERIAL_sendTask(void *pvParameters);
 static void SERIAL_receiveTask(void *pvParameters);
@@ -86,11 +87,11 @@ void SERIAL_init(uint32_t baud, volatile uint32_t* TXPinReg, uint8_t RXPinReg){
 
     //The receive channel runs without interrupts, as it did before the libraries. The library switches on the
     //abort and the address error interrupt, and its handler then sets the read position of the ring buffer to 0
-    //without the channel's write position following
+    //without the channel's write position following. The two flags are polled in the receive task and counted
     DMA_setIRQEnabled(SERIAL_uart->rxDMAHandle->channelHandle, 0);
     DMA_setInterruptConfig(SERIAL_uart->rxDMAHandle->channelHandle, -1, -1, -1, -1, -1, -1, 0, 0);
 
-    DMA_setChannelAttributes(SERIAL_uart->rxDMAHandle->channelHandle, -1, -1, -1, -1, SERIAL_RX_DMA_PRIORITY);
+    SERIAL_setRxDmaPriority(SERIAL_RX_DMA_PRIORITY);
     DMA_setChannelAttributes(SERIAL_uart->txDMAHandle, -1, -1, -1, -1, SERIAL_TX_DMA_PRIORITY);
 
     //The library also allocates a buffer of UART_BUFFERSIZE for its UART_printf, which is not used here (text
@@ -120,7 +121,9 @@ static void SERIAL_sendTask(void *pvParameters){
             if(toSendData != NULL){
                 if(toSendData->dataLength > 0){
                     //blocks until the DMA has moved the whole buffer into the UART
+                    SERIAL_stats.txBuffers++;
                     if(UART_sendBuffer(SERIAL_uart, (char *) toSendData->data, toSendData->dataLength, SERIAL_SEND_TIMEOUT, 0) != toSendData->dataLength){
+                        SERIAL_stats.txTimeouts++;
                         SERIAL_sendStringImmediate("\r\nUART TX DMA timeout!\r\n", 1);
                     }
                 }
@@ -135,37 +138,78 @@ static void SERIAL_sendTask(void *pvParameters){
     }
 }
 
+//Overrun and framing errors of the receiver and errors of its DMA channel: counted for the "linkstat" command
+static void SERIAL_checkReceiveErrors(void){
+    //The error interrupt flag of the UART stays set until it is cleared here (the interrupt itself never fires,
+    //its priority is 0). The FERR bit alone can't be polled: it belongs to the byte at the head of the receive
+    //FIFO, and the DMA has taken that byte away long before this task looks
+    unsigned errorFlag = (SERIAL_uart->descriptor->ifsReg->w & SERIAL_uart->descriptor->errorMask) != 0;
+
+    if(UART_isOERR(SERIAL_uart)){
+        //An overrun: the receive FIFO (8 bytes) was full, so the DMA didn't take the bytes out in time. Bytes
+        //are lost, MIN has to deal with that. Clearing the bit empties the FIFO and lets the receiver go on
+        SERIAL_stats.rxOverruns++;
+        UART_clearOERR(SERIAL_uart);
+        LED_errorFlashHook();
+    }else if(errorFlag || UART_isFERR(SERIAL_uart)){
+        //a framing error (no stop bit): noise on the line or a wrong baud rate
+        SERIAL_stats.rxFramingErrors++;
+        UART_clearFERR(SERIAL_uart);
+        LED_errorFlashHook();
+    }
+    if(errorFlag) UART_clearErrorIF(SERIAL_uart);
+
+    //transfer aborted or address error of the receive channel. Neither should ever happen
+    DmaHandle_t * channel = SERIAL_uart->rxDMAHandle->channelHandle;
+    uint32_t dmaFlags = channel->INT->w & (_DCH0INT_CHTAIF_MASK | _DCH0INT_CHERIF_MASK);
+    if(dmaFlags){
+        SERIAL_stats.rxDmaErrors++;
+        *(channel->INTCLR) = dmaFlags;
+        LED_errorFlashHook();
+    }
+}
+
 static void SERIAL_receiveTask(void *pvParameters){
     uint8_t chunk[SERIAL_RX_CHUNK_SIZE];
 
     while(1){
         //hand everything the DMA has received since the last pass to MIN (unless the bootloader reads the link)
+        unsigned firstChunk = 1;
         while(!(SERIAL_rawModeSeen = SERIAL_rawMode)){
             //First see how much there is, then read no more than that. DMA_RB_read alone reads up to the DMA's
             //write position as it is at that very moment, a few instructions before it loads the byte. This way
             //every byte has been in the buffer for the time of a function call before it is read
             uint32_t pending = DMA_RB_available(SERIAL_uart->rxDMAHandle);
             if(pending == 0) break;
+            if(firstChunk){
+                firstChunk = 0;
+                //(a wrong value is possible when the DMA wraps around between the two reads in DMA_RB_available)
+                if(pending <= UART_BUFFERSIZE && pending > SERIAL_stats.rxMaxPending) SERIAL_stats.rxMaxPending = pending;
+            }
             if(pending > sizeof(chunk)) pending = sizeof(chunk);
 
             uint32_t count = DMA_RB_read(SERIAL_uart->rxDMAHandle, chunk, pending);
             if(count == 0) break;
+            SERIAL_stats.rxBytes += count;
             min_poll(COMMS_UART, chunk, count);
         }
 
-        if(UART_isOERR(SERIAL_uart)){
-            //an overrun error has occurred. some bytes will have been lost at this point, which MIN will have to deal with
-            UART_clearOERR(SERIAL_uart);
-            LED_errorFlashHook();
-        }
-
-        if(UART_isFERR(SERIAL_uart)){
-            //a framing error has occurred, this means that the baud rate is probably set wrong
-            UART_clearFERR(SERIAL_uart);
-            LED_errorFlashHook();
-        }
+        SERIAL_checkReceiveErrors();
         vTaskDelay(1);
     }
+}
+
+const SerialStats_t * SERIAL_getStats(void){
+    return &SERIAL_stats;
+}
+
+uint32_t SERIAL_getRxDmaPriority(void){
+    return SERIAL_uart->rxDMAHandle->channelHandle->CON->CHPRI;
+}
+
+void SERIAL_setRxDmaPriority(uint32_t priority){
+    if(priority > 3) return;
+    DMA_setChannelAttributes(SERIAL_uart->rxDMAHandle->channelHandle, -1, -1, -1, -1, priority);
 }
 
 //throws away everything received so far
@@ -255,6 +299,7 @@ uint32_t SERIAL_termPrint(void * port, char * format, ...){
 void SERIAL_queBuffer(uint8_t * data, uint32_t length, unsigned freeAfterSend){
     SerialSendQueueElement_t * toSendData = pvPortMalloc(sizeof(SerialSendQueueElement_t));
     if(toSendData == NULL){
+        SERIAL_stats.txNoMemory++;
         if(freeAfterSend) vPortFree(data);
         return;
     }
@@ -262,6 +307,7 @@ void SERIAL_queBuffer(uint8_t * data, uint32_t length, unsigned freeAfterSend){
     toSendData->data = data;
     toSendData->freeAfterSend = freeAfterSend;
     if(!xQueueSend(SERIAL_sendQueue, &toSendData, 10)){ //queue buffer to be sent out via UART. If we can't enqueue it we have to free it
+        SERIAL_stats.txQueueFull++;
         if(freeAfterSend) vPortFree(toSendData->data);
         vPortFree(toSendData);
     }

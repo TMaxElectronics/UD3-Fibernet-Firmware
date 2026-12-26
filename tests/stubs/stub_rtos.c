@@ -81,6 +81,8 @@ size_t xPortGetFreeHeapSize(void){
     return used > configTOTAL_HEAP_SIZE ? 0 : configTOTAL_HEAP_SIZE - used;
 }
 
+size_t xPortGetMinimumEverFreeHeapSize(void){ return xPortGetFreeHeapSize(); }
+
 //---------------------------------------------------------------------------------------------------------------- time
 TickType_t rtos_ticks = 1000;
 void (*rtos_onDelay)(TickType_t ticks) = NULL;

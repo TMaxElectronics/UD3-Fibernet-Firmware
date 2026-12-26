@@ -695,3 +695,60 @@ TEST(stats_average_goes_back_to_zero){
     CHECK_EQ(ConnectionStats.rxPacketRateAVG, 0);
     CHECK_EQ(ConnectionStats.rxDataRateAVG, 0);
 }
+
+//------------------------------------------------------------------------------------------------------------ linkstat
+//the alarm of a frame from the UD3 with a wrong end byte says where it came from and what arrived
+TEST(reception_error_alarm_names_the_uart){
+    MinFrame frame = minFrame_transport(20, 5, "abc", 3);
+    setup();
+    frame.data[frame.length - 1] = 0x00;
+    fromUD3(&frame);
+    CHECK_EQ(uart_queuedCount, 1);                      //the alarm, on its way to the UD3
+    //level 1 (warning), value: link 1 (UART), transport frame, id 0x94, length 3, byte 0x00
+    CHECK_EQ(uart_queued[0].data[3], MIN_ID_ALARM);
+    CHECK_MEM(&uart_queued[0].data[5], "\x01\x00\x03\x94\x11Min frame reception error", 5 + 25);
+    CHECK_EQ(COMMS_UART->rx_stats.end_byte_errors, 1);
+    CHECK_EQ(COMMS_UDP->rx_stats.end_byte_errors, 0);
+}
+
+TEST(linkstat_shows_the_counters){
+    MinFrame frame = minFrame_transport(20, 5, "abc", 3), plain = minFrame_plain(MIN_ID_DEBUG, "x", 1);
+    setup();
+    memset(&uart_stats, 0, sizeof(uart_stats));
+    uart_stats.rxBytes = 1234; uart_stats.rxOverruns = 2; uart_stats.rxFramingErrors = 3; uart_stats.rxDmaErrors = 4; uart_stats.rxMaxPending = 77;
+    uart_stats.txBuffers = 50; uart_stats.txTimeouts = 5; uart_stats.txQueueFull = 6; uart_stats.txNoMemory = 7;
+    uart_rxDmaPriority = 3;
+    
+    //from the UD3: two good frames, one with a wrong end byte. The PC is there for the first only
+    datagram(plain.data, plain.length);
+    runDataHandler();
+    fromUD3(&frame);
+    net_sendRefused = 1;
+    fromUD3(&frame);
+    net_sendRefused = 0;
+    frame.data[frame.length - 1] = 0x00;
+    fromUD3(&frame);
+    
+    uart_clearText();
+    command("linkstat");
+    CHECK_CONTAINS(uart_text, "MIN from UD3: frames 2, end byte errors 1, checksum errors 0, stuffing errors 0, cut frames 0, too long 0, no buffer 0\r\n");
+    CHECK_CONTAINS(uart_text, "MIN from PC:  frames 1, end byte errors 0,");
+    CHECK_CONTAINS(uart_text, "UART receive: bytes 1234, overruns 2, framing errors 3, DMA errors 4, most bytes waiting 77, DMA priority 3\r\n");
+    CHECK_CONTAINS(uart_text, "UART send:    buffers 50, timeouts 5, dropped (queue full) 6, dropped (no memory) 7\r\n");
+    CHECK_CONTAINS(uart_text, "refused by the IP stack 1\r\n");
+    CHECK_CONTAINS(uart_text, "Heap:         free ");
+}
+
+TEST(linkstat_sets_the_receive_priority){
+    setup();
+    uart_rxDmaPriority = 3;
+    command("linkstat rxprio 1");
+    CHECK_EQ(uart_rxDmaPriority, 1);
+    CHECK_CONTAINS(uart_text, "DMA priority 1");
+    uart_clearText();
+    command("linkstat rxprio 4");
+    command("linkstat nonsense");
+    CHECK_EQ(uart_rxDmaPriority, 1);
+    CHECK_CONTAINS(uart_text, "Usage:");
+    uart_rxDmaPriority = 3;
+}

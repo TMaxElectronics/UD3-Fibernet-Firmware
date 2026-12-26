@@ -15,6 +15,7 @@ static unsigned acceptCount = 0, acceptRead = 0;
 void (*net_onCreate)(Socket_t socket) = NULL;
 void (*net_onSend)(Socket_t socket, const char * data, size_t length) = NULL;
 int net_connectResult = 0;
+unsigned net_sendRefused = 0;
 unsigned net_inIPTask = 0;
 BaseType_t xIsCallingFromIPTask(void){ return net_inIPTask ? pdTRUE : pdFALSE; }
 int net_bindFailures = 0;
@@ -158,6 +159,7 @@ BaseType_t FreeRTOS_send(Socket_t socket, const void * data, size_t length, Base
 
 int32_t FreeRTOS_sendto(Socket_t socket, const void * data, size_t length, BaseType_t flags, const struct freertos_sockaddr * to, socklen_t toLength){
     check(socket, "sendto");
+    if(net_sendRefused) return 0;
     if(socket->sentCount == 64) FAIL("too many datagrams sent");
     socket->sent[socket->sentCount].offset = socket->txLength;
     socket->sent[socket->sentCount].length = length;

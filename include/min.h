@@ -134,6 +134,30 @@ struct transport_fifo {
 };
 #endif
 
+// Diagnostic counters of the receiver of one context (terminal command "linkstat")
+struct min_rx_stats {
+    uint32_t frames;                                // complete frames handed to the application handler
+    uint32_t end_byte_errors;                       // end byte was not 0x55 (raises the "Min frame reception error" alarm)
+    uint32_t checksum_errors;                       // plain frame with a wrong checksum (forwarded frames are not checked)
+    uint32_t stuff_errors;                          // two 0xaa inside a frame followed by neither 0xaa nor the stuff byte
+    uint32_t cut_frames;                            // a new header arrived before the frame before it was complete
+    uint32_t too_long;                              // length byte above MAX_PAYLOAD, or more bytes than a frame can have
+    uint32_t no_buffer;                             // no memory for the buffer of a frame to forward
+};
+
+// Value of the "Min frame reception error" alarm (it used to be 0):
+//   bits  0..7   the byte that arrived in place of the end byte 0x55
+//   bits  8..15  the frame's length byte
+//   bits 16..23  the frame's id/control byte
+//   bits 24..27  what was received: MIN_RX_ERROR_TRANSPORT or MIN_RX_ERROR_PLAIN
+//   bits 28..29  the link it came from: MIN_RX_ERROR_LINK_UART (the UD3) or MIN_RX_ERROR_LINK_UDP (the PC)
+#define MIN_RX_ERROR_TRANSPORT                      1U      // transport frame: counted by its length byte, checksum not checked
+#define MIN_RX_ERROR_PLAIN                          2U      // plain frame: the checksum was right
+#define MIN_RX_ERROR_LINK_UART                      1U
+#define MIN_RX_ERROR_LINK_UDP                       2U
+#define MIN_RX_ERROR_VALUE(link, kind, id, length, byte) \
+    ((int32_t) (((uint32_t) (link) << 28) | ((uint32_t) (kind) << 24) | ((uint32_t) (uint8_t) (id) << 16) | ((uint32_t) (uint8_t) (length) << 8) | (uint8_t) (byte)))
+
 struct min_context {
 #ifdef TRANSPORT_PROTOCOL
     struct transport_fifo transport_fifo;           // T-MIN queue of outgoing frames
@@ -156,6 +180,7 @@ struct min_context {
     uint16_t tx_data_position;                      // current transmit buffer position
     uint8_t * tx_data_buffer;                    // buffer holding the data to transmit, allowing an entire frame to be queued for transmission at once
     uint16_t tx_data_buffer_size;
+    struct min_rx_stats rx_stats;                   // Diagnostic counters (never reset by min.c)
 };
 
 #ifdef TRANSPORT_PROTOCOL

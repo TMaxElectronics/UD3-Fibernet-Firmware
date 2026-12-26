@@ -45,6 +45,8 @@ unsigned UDP_clientReachable(void);
 //counts a frame from the UD3 for the statistics (rx is "from the PC", tx is "to the PC")
 void UDP_countTxFrame(uint16_t length);
 const ConnStats_t * UDP_getStats(void);
+//datagrams sent to the client since the start, and how many of them the IP stack refused (for "linkstat")
+void UDP_getSendCounts(uint32_t * sent, uint32_t * failed);
 
 //Is a datagram a MIN transport frame (returns its payload length), another MIN frame (MIN_NON_TRANSPORT_FRAME) or
 //something else (MIN_FRAME_INVALID)? Only looks at the header: one datagram has to be exactly one frame

@@ -7,6 +7,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "SerialLink.h"
 
 //---- UART: the data queued with SERIAL_queBuffer(), one entry per call. Buffers to be freed are freed right away
 typedef struct{ size_t length; unsigned freeAfterSend; uint8_t data[600]; } UartBuffer;
@@ -15,6 +16,8 @@ extern unsigned uart_queuedCount;
 extern uint32_t uart_baud;                  //last SERIAL_setBaud(), 0 if it wasn't called
 extern unsigned uart_flushes;               //SERIAL_enterRawMode() and SERIAL_leaveRawMode() calls
 void uart_setRawMode(unsigned on);          //as if the bootloader protocol was running
+extern SerialStats_t uart_stats;            //what SERIAL_getStats() returns
+extern uint32_t uart_rxDmaPriority;         //SERIAL_setRxDmaPriority() / SERIAL_getRxDmaPriority()
 //the other end in raw mode (test_boot.c): buffers queued while raw mode is on go to uart_onRawWrite instead of
 //uart_queued, SERIAL_rawRead() takes its bytes from uart_onRawRead (nothing if it is NULL)
 extern void (*uart_onRawWrite)(const uint8_t * data, uint32_t length, unsigned freeAfterSend);

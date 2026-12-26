@@ -52,6 +52,7 @@ void COMMS_init(){
     
     TERM_addCommand(CMD_ifconfig, "ifconfig", "displays network interface parameters", 0, &TERM_defaultList);
     TERM_addCommand(CMD_testAlarm, "testAlarm", "sends an alarm to the UD3", 0, &TERM_defaultList);
+    TERM_addCommand(CMD_linkstat, "linkstat", "error counters of the links to the UD3 and the PC", 0, &TERM_defaultList);
     TERM_addCommand(CMD_boot, "boot", "Bootloader", 0, &TERM_defaultList);
     TERM_addCommand(CMD_echo, "echo", "echo echo", 0, &TERM_defaultList);
     
@@ -294,6 +295,38 @@ uint8_t CMD_testAlarm(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     COMMS_pushAlarm(level, args[1], value);
     
     ttprintf("Sent alarm: priority %d, text \"%s\", value %d%s (length = %d)\r\n", level, args[1], value, (value == (int32_t) ALARM_NO_VALUE) ? " (no value)" : "", sizeof(MIN_ALARM_PAYLOAD_DESCRIPTOR) + strlen(args[1]) + 1);
+    
+    return TERM_CMD_EXIT_SUCCESS;
+}
+
+static void COMMS_printRxStats(TERMINAL_HANDLE * handle, const char * name, const struct min_rx_stats * stats){
+    ttprintf("%s frames %u, end byte errors %u, checksum errors %u, stuffing errors %u, cut frames %u, too long %u, no buffer %u\r\n", name,
+            stats->frames, stats->end_byte_errors, stats->checksum_errors, stats->stuff_errors, stats->cut_frames, stats->too_long, stats->no_buffer);
+}
+
+//The counters that tell where frames get lost or damaged, all since the start of the Fibernet
+uint8_t CMD_linkstat(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
+    if(argCount == 2 && strcmp(args[0], "rxprio") == 0 && args[1][0] >= '0' && args[1][0] <= '3' && args[1][1] == 0){
+        //for comparing on the board: 3 is what the firmware sets, 1 is what the UART library sets by itself
+        SERIAL_setRxDmaPriority(args[1][0] - '0');
+    }else if(argCount != 0){
+        ttprintf("shows the error counters of the links to the UD3 (UART) and to the PC (UDP)\r\nUsage:\r\n\tlinkstat\r\n\tlinkstat rxprio [0-3]\tsets the priority of the UART's receive DMA channel (3 = highest)\r\n");
+        return (strcmp(args[0], "-?") == 0) ? TERM_CMD_EXIT_SUCCESS : TERM_CMD_EXIT_ERROR;
+    }
+    
+    const SerialStats_t * serial = SERIAL_getStats();
+    uint32_t sent, failed;
+    UDP_getSendCounts(&sent, &failed);
+    
+    COMMS_printRxStats(handle, "MIN from UD3:", &COMMS_UART->rx_stats);
+    //(transport frames from the PC are passed on to the UD3 as they are, they don't show here)
+    COMMS_printRxStats(handle, "MIN from PC: ", &COMMS_UDP->rx_stats);
+    ttprintf("UART receive: bytes %u, overruns %u, framing errors %u, DMA errors %u, most bytes waiting %u, DMA priority %u\r\n",
+            serial->rxBytes, serial->rxOverruns, serial->rxFramingErrors, serial->rxDmaErrors, serial->rxMaxPending, SERIAL_getRxDmaPriority());
+    ttprintf("UART send:    buffers %u, timeouts %u, dropped (queue full) %u, dropped (no memory) %u\r\n",
+            serial->txBuffers, serial->txTimeouts, serial->txQueueFull, serial->txNoMemory);
+    ttprintf("UDP send:     datagrams %u, refused by the IP stack %u\r\n", sent, failed);
+    ttprintf("Heap:         free %u, lowest %u\r\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());
     
     return TERM_CMD_EXIT_SUCCESS;
 }

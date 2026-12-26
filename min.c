@@ -468,6 +468,7 @@ static void forward_byte(struct min_context *self, uint8_t byte){
 
     if(self->rx_forward_buffer == NULL || self->rx_data_position >= MIN_FORWARD_BUFFER_SIZE){
         //the frame doesn't fit (it can't be a valid one) or we have no buffer: drop it
+        if(self->rx_forward_buffer == NULL) self->rx_stats.no_buffer++; else self->rx_stats.too_long++;
         self->rx_frame_state = SEARCHING_FOR_SOF;
         return;
     }
@@ -485,9 +486,13 @@ static void rx_byte(struct min_context *self, uint8_t byte){
     if(self->rx_header_bytes_seen == 2) {
         self->rx_header_bytes_seen = 0;
         if(byte == HEADER_BYTE) {
+            //a header in the middle of a frame: the frame before was cut short (bytes were lost on the way)
+            if(self->rx_frame_state != SEARCHING_FOR_SOF) self->rx_stats.cut_frames++;
+
             //retry the allocation if it failed after the last forwarded frame
             if(self->rx_forward_buffer == NULL) self->rx_forward_buffer = pvPortMalloc(MIN_FORWARD_BUFFER_SIZE);
             if(self->rx_forward_buffer == NULL){
+                self->rx_stats.no_buffer++;
                 self->rx_frame_state = SEARCHING_FOR_SOF;
                 return;
             }
@@ -511,6 +516,7 @@ static void rx_byte(struct min_context *self, uint8_t byte){
         }
         else {
             /* Something has gone wrong, give up on this frame and look for header again */
+            if(self->rx_frame_state != SEARCHING_FOR_SOF) self->rx_stats.stuff_errors++;
             self->rx_frame_state = SEARCHING_FOR_SOF;
             return;
         }
@@ -556,6 +562,7 @@ static void rx_byte(struct min_context *self, uint8_t byte){
                 }
                 else {
                     // Frame dropped because it's longer than any frame we can buffer
+                    self->rx_stats.too_long++;
                     self->rx_frame_state = SEARCHING_FOR_SOF;
                 }
             }else{
@@ -586,6 +593,7 @@ static void rx_byte(struct min_context *self, uint8_t byte){
             crc = crc32_finalize(&self->rx_checksum);
             if(self->rx_frame_checksum != crc) {
                 // Frame fails the checksum and so is dropped
+                self->rx_stats.checksum_errors++;
                 self->rx_frame_state = SEARCHING_FOR_SOF;
             }
             else {
@@ -620,9 +628,16 @@ static void rx_byte(struct min_context *self, uint8_t byte){
         case RECEIVING_EOF:
             if(byte == 0x55u) {
                 // Frame received OK, pass up data to handler
+                self->rx_stats.frames++;
                 valid_frame_received(self);
             }else{
-                COMMS_pushAlarm(ALARM_PRIO_WARN, "Min frame reception error", 0);
+                //The value says where it happened and what arrived, see MIN_RX_ERROR_VALUE in min.h. A transport
+                //frame is counted by its length byte, so this is where a lost, an extra or a wrong length byte shows
+                self->rx_stats.end_byte_errors++;
+                COMMS_pushAlarm(ALARM_PRIO_WARN, "Min frame reception error", MIN_RX_ERROR_VALUE(
+                        (self == COMMS_UART) ? MIN_RX_ERROR_LINK_UART : MIN_RX_ERROR_LINK_UDP,
+                        (self->rx_frame_id_control & 0x80U) ? MIN_RX_ERROR_TRANSPORT : MIN_RX_ERROR_PLAIN,
+                        self->rx_frame_id_control, self->rx_control, byte));
             }
             
             self->rx_frame_state = SEARCHING_FOR_SOF;

@@ -44,6 +44,12 @@ uint32_t SERIAL_rawRead(uint8_t * dst, uint32_t length){
     return uart_onRawRead ? uart_onRawRead(dst, length) : 0;
 }
 
+SerialStats_t uart_stats;
+uint32_t uart_rxDmaPriority = 3;
+const SerialStats_t * SERIAL_getStats(void){ return &uart_stats; }
+uint32_t SERIAL_getRxDmaPriority(void){ return uart_rxDmaPriority; }
+void SERIAL_setRxDmaPriority(uint32_t priority){ uart_rxDmaPriority = priority; }
+
 void SERIAL_queBuffer(uint8_t * data, uint32_t length, unsigned freeAfterSend){
     //the bootloader protocol goes to the test's simulation of the UD3's bootloader
     if(rawMode && uart_onRawWrite){

@@ -17,6 +17,7 @@ static unsigned txLength[4], txReserved[4], txCount, txSpace = 10000, locks, unl
 
 static struct{ uint8_t id; uint8_t data[600]; uint16_t length; void * port; } rx[8];
 static unsigned rxCount, alarms;
+static int32_t alarmValue;
 
 void min_tx_start(void * port, uint16_t length){ CHECK_EQ(locks, unlocks + 1); txReserved[txCount] = length; txLength[txCount] = 0; }
 void min_tx_byte(void * port, uint8_t byte){ CHECK(txLength[txCount] < sizeof(tx[0])); tx[txCount][txLength[txCount]++] = byte; }
@@ -24,7 +25,7 @@ void min_tx_finished(void * port){ txCount++; }
 uint16_t min_tx_space(void * port){ return txSpace; }
 void min_tx_lock(void * port){ locks++; }
 void min_tx_unlock(void * port){ unlocks++; }
-void COMMS_pushAlarm(uint8_t level, char * message, int32_t value){ alarms++; }
+void COMMS_pushAlarm(uint8_t level, char * message, int32_t value){ alarms++; alarmValue = value; }
 
 void min_application_handler(uint8_t id, uint8_t * payload, uint16_t length, void * port){
     CHECK(rxCount < 8);
@@ -170,6 +171,71 @@ TEST(receive_wrong_end_byte_raises_an_alarm){
     feed(bad, sizeof(bad));
     CHECK_EQ(rxCount, 0);
     CHECK_EQ(alarms, 1);
+    //the value: from the PC's side (this context is not COMMS_UART), a plain frame, id 0x0a, length 5, 0x54 arrived
+    CHECK_EQ(alarmValue, 0x220a0554);
+    CHECK_EQ(ctx.rx_stats.end_byte_errors, 1);
+    CHECK_EQ(ctx.rx_stats.frames, 0);
+}
+
+//A transport frame is counted by its length byte and its checksum is not checked here. If a byte is lost on the way
+//the first byte of the next header ends up where the end byte should be: that is the alarm, and its value says so.
+//The frame after it is still received (the header is found wherever three aa follow each other)
+TEST(lost_byte_in_a_transport_frame_shows_in_the_alarm_value){
+    uint8_t cut[sizeof(TRANSPORT) - 1 + sizeof(HELLO)];
+    memcpy(cut, TRANSPORT, 10);
+    memcpy(&cut[10], &TRANSPORT[11], sizeof(TRANSPORT) - 11);       //without the 'b'
+    memcpy(&cut[sizeof(TRANSPORT) - 1], HELLO, sizeof(HELLO));
+    setup();
+    COMMS_UART = &ctx;
+    feed(cut, sizeof(cut));
+    COMMS_UART = NULL;
+    CHECK_EQ(alarms, 1);
+    //from the UD3's side, a transport frame, id 0x94, length 3, 0xaa arrived
+    CHECK_EQ(alarmValue, 0x119403aa);
+    CHECK_EQ(ctx.rx_stats.end_byte_errors, 1);
+    CHECK_EQ(rxCount, 1);
+    CHECK_EQ(rx[0].id, 10);
+}
+
+//an extra byte: the last checksum byte ends up where the end byte should be
+TEST(extra_byte_in_a_transport_frame_shows_in_the_alarm_value){
+    uint8_t extra[sizeof(TRANSPORT) + 1];
+    memcpy(extra, TRANSPORT, 10);
+    extra[10] = 0;
+    memcpy(&extra[11], &TRANSPORT[10], sizeof(TRANSPORT) - 10);
+    setup();
+    feed(extra, sizeof(extra));
+    CHECK_EQ(alarms, 1);
+    CHECK_EQ(alarmValue, 0x219403b2);
+    CHECK_EQ(rxCount, 0);
+}
+
+TEST(receive_counts_what_it_drops){
+    uint8_t bad[sizeof(HELLO)];
+    setup();
+    feed(HELLO, sizeof(HELLO));
+    feed(TRANSPORT, sizeof(TRANSPORT));
+    CHECK_EQ(ctx.rx_stats.frames, 2);
+    
+    memcpy(bad, HELLO, sizeof(bad));
+    bad[6] ^= 1;
+    feed(bad, sizeof(bad));
+    CHECK_EQ(ctx.rx_stats.checksum_errors, 1);
+    
+    feed(HELLO, 8);                             //cut off in the payload, the next header comes too early
+    feed(HELLO, sizeof(HELLO));
+    CHECK_EQ(ctx.rx_stats.cut_frames, 1);
+    
+    feed("\xaa\xaa\xaa\x02\x04\xaa\xaa\x00", 8);  //two aa in the payload without the stuff byte after them
+    CHECK_EQ(ctx.rx_stats.stuff_errors, 1);
+    feed("\xaa\xaa\x00", 3);                     //the same between frames is just noise
+    CHECK_EQ(ctx.rx_stats.stuff_errors, 1);
+    
+    CHECK_EQ(ctx.rx_stats.frames, 3);
+    CHECK_EQ(ctx.rx_stats.end_byte_errors, 0);
+    CHECK_EQ(ctx.rx_stats.too_long, 0);
+    CHECK_EQ(ctx.rx_stats.no_buffer, 0);
+    CHECK_EQ(alarms, 0);
 }
 
 TEST(receive_resynchronises_on_a_new_header){

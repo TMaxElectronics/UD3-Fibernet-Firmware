@@ -31,6 +31,9 @@ static const uint32_t clientLength = sizeof(lastClient);
 static volatile unsigned haveClient = pdFALSE;     //set once a host has sent us anything, until then lastClient is invalid
 static Socket_t dataSocket = NULL;
 static ConnStats_t ConnectionStats;
+//datagrams handed to the IP stack for the client, and how many of them it didn't take (no buffer, no room in its queue)
+static uint32_t UDP_sentDatagrams = 0;
+static uint32_t UDP_failedDatagrams = 0;
 
 //shortest MIN frame we can get: 3 header bytes, id, length, 4 byte crc, EOF
 #define MIN_FRAME_MIN_LENGTH 10
@@ -225,7 +228,13 @@ void UDP_sendToLastClient(uint8_t * data, uint16_t dataLength){
     taskENTER_CRITICAL();
     client = lastClient;
     taskEXIT_CRITICAL();
-    FreeRTOS_sendto(dataSocket, data, dataLength, 0, &client, clientLength);
+    UDP_sentDatagrams++;
+    if(FreeRTOS_sendto(dataSocket, data, dataLength, 0, &client, clientLength) <= 0) UDP_failedDatagrams++;
+}
+
+void UDP_getSendCounts(uint32_t * sent, uint32_t * failed){
+    *sent = UDP_sentDatagrams;
+    *failed = UDP_failedDatagrams;
 }
 
 //quickly check if a received UDP packet is a min transport frame, a normal min frame or something entirely different (This does mean that min frames have to be aligned to a single UDP packet)

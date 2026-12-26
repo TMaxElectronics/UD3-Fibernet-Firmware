@@ -43,6 +43,8 @@ static void ETH_setInterruptConfiguration(uint8_t deAssertTime, unsigned enableI
 static void ETH_setAutoFlowcontrol(uint8_t fcRisingThreshold, uint8_t fcFallingThreshold, unsigned fcAnyFrame);
 static void ETH_setHWConf(uint8_t txFifoSizeKB);
 static void ETH_writeMacAddress(uint8_t * macAddr);
+//what ETH_readPhy returns if the PHY didn't answer (a register value has 16 bits)
+#define ETH_PHY_READ_FAILED 0xffffffffU
 static uint32_t ETH_readPhy(uint8_t index);
 static void ETH_writePhy(uint16_t index, uint16_t data);
 static unsigned ETH_MIIBusy();
@@ -151,8 +153,10 @@ static void ETH_run( void *pvParameters ){
                 intClear |= LAN9250_INTERRUPT_DEVICE_READY;
             }
             if(intStatus & LAN9250_INTERRUPT_PHY_EVENT){
-                uint16_t phyIntStatus = ETH_readPhy(LAN9250_PHY_INTERRUPT_SOURCE);
-                if(phyIntStatus & LAN9250_PHY_INTERRUPT_LINK_UP){
+                uint32_t phyIntStatus = ETH_readPhy(LAN9250_PHY_INTERRUPT_SOURCE);
+                if(phyIntStatus == ETH_PHY_READ_FAILED){
+                    //the PHY didn't answer: that says nothing about the link (all bits set would read as "link up")
+                }else if(phyIntStatus & LAN9250_PHY_INTERRUPT_LINK_UP){
                     linkState = 1;
                     LED_ethLinkStateChangeHook(linkState);
                     COMMS_eventHook(ETH_LINK_UP);
@@ -475,13 +479,13 @@ static uint32_t ETH_readPhy(uint8_t index){
     
     uint32_t timeout = 2000;
     while(--timeout && ETH_MIIBusy());
-    if(!timeout) return 0xffffffff;
+    if(!timeout) return ETH_PHY_READ_FAILED;
     
     ETH_writeMac(LAN9250_MAC_MII_ACC, cmd);
     
     timeout = 2000;
     while(--timeout && ETH_MIIBusy());
-    if(!timeout) return 0xffffffff;
+    if(!timeout) return ETH_PHY_READ_FAILED;
     
     return ETH_readMac(LAN9250_MAC_MII_DATA);   
 }

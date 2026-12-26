@@ -9,6 +9,7 @@
 
 #include "FreeRTOS.h"
 #include "TTerm.h"
+#include "FS.h"
 #include "ff.h"
 #include "Bootfile.h"
 #include "AppConfig.h"
@@ -62,14 +63,19 @@ uint8_t CMD_verify(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
             return TERM_CMD_EXIT_SUCCESS;
         }else{
             
-            FIL* file = f_open(args[currArg], FA_READ);
+            //the name is relative to the terminal's working directory, as for cat and cd
+            char * filePath = FS_newCWD(handle->cwdPath, args[currArg]);
+            if(filePath == NULL) return TERM_CMD_EXIT_ERROR;
+            
+            FIL* file = f_open(filePath, FA_READ);
             if(file){
                 unsigned res = BL_verifyFile(file, handle);
-                ttprintf("\"%s\" is %s\r\n", args[currArg], res ? "valid" : "invalid");
+                ttprintf("\"%s\" is %s\r\n", filePath, res ? "valid" : "invalid");
                 f_close(file);
             }else{
-                ttprintf("\"%s\" could not be found\r\n", args[currArg]);
+                ttprintf("\"%s\" could not be found\r\n", filePath);
             }
+            vPortFree(filePath);
         }
     }
     

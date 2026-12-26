@@ -12,6 +12,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "TTerm.h"
+#include "FS.h"
 #include "ff.h"
 #include "Boot.h"
 #include "SerialLink.h"
@@ -195,8 +196,15 @@ uint8_t CMD_boot(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
         return TERM_CMD_EXIT_SUCCESS;
     }
     
+    //the name is relative to the terminal's working directory, as for cat and cd
+    char * filePath = FS_newCWD(handle->cwdPath, args[0]);
+    if(filePath == NULL){
+        ttprintf("Out of memory\r\n");
+        return TERM_CMD_EXIT_SUCCESS;
+    }
+    
     uint16_t flashResult = 0;
-    switch(BOOT_flashUD3(args[0], &flashResult)){
+    switch(BOOT_flashUD3(filePath, &flashResult)){
         case BOOT_RESULT_DONE:{
             const char * resultString = BOOT_resultString(flashResult);
             if(resultString != NULL){
@@ -207,7 +215,7 @@ uint8_t CMD_boot(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
             break;
         }
         case BOOT_RESULT_NO_FILE:
-            ttprintf("Can't open \"%s\"\r\n", args[0]);
+            ttprintf("Can't open \"%s\"\r\n", filePath);
             break;
         case BOOT_RESULT_NO_LOG:
             ttprintf("Can't create %s\r\n", BOOT_LOG_PATH);
@@ -220,6 +228,7 @@ uint8_t CMD_boot(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
             break;
     }
     
+    vPortFree(filePath);
     return TERM_CMD_EXIT_SUCCESS;
 }
 

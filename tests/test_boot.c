@@ -432,14 +432,15 @@ TEST(boot_command){
     CHECK_CONTAINS(command("boot /no\r"), "Can't open \"/no\"");
 }
 
-XFAIL(boot_command_in_a_directory, "CMD_boot (Boot.c; CMD_verify in Bootfile.c as well) doesn't resolve the name against "
-      "the terminal's working directory, unlike cat, cd and the FTP commands"){
+TEST(boot_command_in_a_directory){
     imageStart("\r\n");
     fs_addDir("/fw");
     fs_addText("/fw/a.cyacd", image);
     setup();
     command("cd fw\r");
     CHECK_CONTAINS(command("boot a.cyacd\r"), "Finished with no errors");
+    CHECK_CONTAINS(command("boot b.cyacd\r"), "Can't open \"/fw/b.cyacd\"");
+    CHECK_CONTAINS(command("boot ../fw/a.cyacd\r"), "Finished with no errors");
 }
 
 //----------------------------------------------------------------------------------------------------- packets and parsing

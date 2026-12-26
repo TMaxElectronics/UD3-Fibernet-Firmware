@@ -256,6 +256,18 @@ TEST(verify_reports_a_missing_file){
     CHECK_CONTAINS(uart_text, "\"/no.hex\" could not be found");
 }
 
+//names are relative to the terminal's working directory
+TEST(verify_in_a_directory){
+    fs_addDir("/fw");
+    fs_addText("/fw/a.hex", HEX_PFM HEX_OK HEX_EOF);
+    boot();
+    TERM_processBuffer((uint8_t *) "cd fw\r", 6, TERM_handle);
+    TERM_processBuffer((uint8_t *) "verify a.hex b.hex\r", 19, TERM_handle);
+    CHECK_CONTAINS(uart_text, "\"/fw/a.hex\" is valid");
+    CHECK_CONTAINS(uart_text, "\"/fw/b.hex\" could not be found");
+    CHECK_EQ(fs_openFiles(), 0);
+}
+
 XFAIL(verify_rejects_a_file_without_end_record, "BL_verifyFile (Bootfile.c, and the same function of the SD bootloader, "
       "PIC32_SD_BL.X/newmain.c) doesn't require the end record: an upload cut off between two lines is \"valid\""){
     CHECK_CONTAINS(verify(HEX_PFM HEX_OK), "\"/fw.hex\" is invalid");

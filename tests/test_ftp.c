@@ -439,13 +439,14 @@ TEST(dele){
     CHECK(!fs_exists("/d/my file"));
 }
 
-XFAIL(names_with_two_spaces_in_a_row, "FTP_joinArgs (FTP.c) puts only one space back between two arguments: the name is "
-      "cut at the first of two spaces. DELE \"a  b\" deletes \"a\""){
+TEST(names_with_two_spaces_in_a_row){
     fs_addText("/a", "the wrong file");
     fs_addText("/a  b", "x");
-    session("DELE a  b\r\n");
+    fs_addText("/a  b   c d", "y");
+    session("DELE a  b\r\nDELE a  b   c d\r\n");
     CHECK(fs_exists("/a"));
     CHECK(!fs_exists("/a  b"));
+    CHECK(!fs_exists("/a  b   c d"));
 }
 
 TEST(flash_resolves_the_path){

@@ -23,11 +23,13 @@
 
 static int FTP_generateDirlistEntry(FILINFO * fno, char * dst, size_t dstSize);
 
-//FTP arguments may contain spaces (FTP doesn't quote them), so we glue the arguments TTerm split up back together
+//FTP arguments may contain spaces (FTP doesn't quote them), so we glue the arguments TTerm split up back together.
+//TTerm replaced every space between two arguments with a NUL: all of them become spaces again, also several in a row
 static void FTP_joinArgs(uint8_t argCount, char ** args){
     uint8_t currArg = 1;
     for(;currArg < argCount; currArg++){
-        *(args[currArg] - 1) = ' ';
+        char * gap = args[currArg] - 1;
+        while(gap > args[currArg - 1] && *gap == 0) *(gap--) = ' ';
     }
 }
 

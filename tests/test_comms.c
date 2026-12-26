@@ -473,10 +473,21 @@ TEST(stats_rates_are_per_second){
     CHECK_EQ(ConnectionStats.rxDataRateAVG, 30);
 }
 
-XFAIL(stats_average_reaches_a_constant_rate, "UDP_statsTask (UdpLink.c) rounds the averages down in every step: "
-      "they stay up to 9 packets/s and 33 bytes/s too low, a steady 8 packets/s shows 0"){
+TEST(stats_average_reaches_a_constant_rate){
     setup();
     runStats(4, 1000);
     CHECK_EQ(ConnectionStats.rxPacketRateLast, 8);
     CHECK_EQ(ConnectionStats.rxPacketRateAVG, 8);
+    CHECK_EQ(ConnectionStats.rxDataRateLast, 80);
+    CHECK_EQ(ConnectionStats.rxDataRateAVG, 80);
+}
+
+TEST(stats_average_goes_back_to_zero){
+    setup();
+    runStats(500, 1000);
+    CHECK_EQ(ConnectionStats.rxPacketRateAVG, 1000);
+    CHECK_EQ(ConnectionStats.rxDataRateAVG, 10000);
+    runStats(0, 2000);
+    CHECK_EQ(ConnectionStats.rxPacketRateAVG, 0);
+    CHECK_EQ(ConnectionStats.rxDataRateAVG, 0);
 }

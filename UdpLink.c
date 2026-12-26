@@ -55,29 +55,42 @@ void UDP_countTxFrame(uint16_t length){
 //The statistics task runs twice a second: what was counted since the last round, times 2, is the rate per second.
 //The averages are running averages, with 3 % (data) and 10 % (packets) of the new value per round.
 
+//The averages are kept times 100 (sums[]), so the fractions aren't lost in every round: with whole numbers a steady
+//8 packets/s showed an average of 0. Good for rates up to 4 million per second.
+#define STATS_DATA_WEIGHT   3
+#define STATS_PACKET_WEIGHT 10
+
+//one round of a running average: *sum is the average times 100, weight is the new value's share in percent
+static uint32_t UDP_updateAverage(uint32_t * sum, uint32_t value, uint32_t weight){
+    *sum = *sum - (*sum * weight) / 100 + value * weight;
+    return (*sum + 50) / 100;
+}
+
 //bytes counted since the last round (reset here) -> data rate and its average
-static void UDP_updateDataRate(uint32_t * bytes, uint32_t * rateLast, uint32_t * rateAVG){
+static void UDP_updateDataRate(uint32_t * bytes, uint32_t * rateLast, uint32_t * rateAVG, uint32_t * sum){
     *rateLast = *bytes * 2;
     *bytes = 0;
-    *rateAVG = ((*rateAVG * 97) + (*rateLast * 3)) / 100;
+    *rateAVG = UDP_updateAverage(sum, *rateLast, STATS_DATA_WEIGHT);
 }
 
 //packets counted in total -> packet rate and its average
-static void UDP_updatePacketRate(uint32_t packetsTotal, uint32_t * packetsLast, uint32_t * rateLast, uint32_t * rateAVG){
+static void UDP_updatePacketRate(uint32_t packetsTotal, uint32_t * packetsLast, uint32_t * rateLast, uint32_t * rateAVG, uint32_t * sum){
     *rateLast = (packetsTotal - *packetsLast) * 2;
     *packetsLast = packetsTotal;
-    *rateAVG = ((*rateAVG * 90) + (*rateLast * 10)) / 100;
+    *rateAVG = UDP_updateAverage(sum, *rateLast, STATS_PACKET_WEIGHT);
 }
 
 void UDP_statsTask(void * params){
     ConnStats_t * s = &ConnectionStats;
+    //the four averages times 100
+    static uint32_t sums[4];
     
     while(1){
-        UDP_updateDataRate(&s->rxBytesLast, &s->rxDataRateLast, &s->rxDataRateAVG);
-        UDP_updateDataRate(&s->txBytesLast, &s->txDataRateLast, &s->txDataRateAVG);
+        UDP_updateDataRate(&s->rxBytesLast, &s->rxDataRateLast, &s->rxDataRateAVG, &sums[0]);
+        UDP_updateDataRate(&s->txBytesLast, &s->txDataRateLast, &s->txDataRateAVG, &sums[1]);
         
-        UDP_updatePacketRate(s->rxPacketsTotal, &s->rxPacketsLast, &s->rxPacketRateLast, &s->rxPacketRateAVG);
-        UDP_updatePacketRate(s->txPacketsTotal, &s->txPacketsLast, &s->txPacketRateLast, &s->txPacketRateAVG);
+        UDP_updatePacketRate(s->rxPacketsTotal, &s->rxPacketsLast, &s->rxPacketRateLast, &s->rxPacketRateAVG, &sums[2]);
+        UDP_updatePacketRate(s->txPacketsTotal, &s->txPacketsLast, &s->txPacketRateLast, &s->txPacketRateAVG, &sums[3]);
         
         vTaskDelay(pdMS_TO_TICKS(500));
     }

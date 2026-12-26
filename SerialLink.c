@@ -40,6 +40,10 @@ typedef struct{
 } SerialSendQueueElement_t;
 
 static volatile unsigned SERIAL_rawMode = 0;
+//what the receive task has seen of SERIAL_rawMode: once this is set it doesn't touch the receive buffer any more
+static volatile unsigned SERIAL_rawModeSeen = 0;
+//how long SERIAL_enterRawMode waits for that (the receive task runs every tick)
+#define SERIAL_RAW_MODE_WAIT pdMS_TO_TICKS(20)
 
 static UartHandle_t * SERIAL_uart;
 static QueueHandle_t SERIAL_sendQueue;
@@ -121,7 +125,7 @@ static void SERIAL_receiveTask(void *pvParameters){
 
     while(1){
         //hand everything the DMA has received since the last pass to MIN (unless the bootloader reads the link)
-        while(!SERIAL_rawMode){
+        while(!(SERIAL_rawModeSeen = SERIAL_rawMode)){
             uint32_t count = DMA_RB_read(SERIAL_uart->rxDMAHandle, chunk, sizeof(chunk));
             if(count == 0) break;
             min_poll(COMMS_UART, chunk, count);
@@ -150,6 +154,12 @@ static void SERIAL_flush(){
 
 void SERIAL_enterRawMode(){
     SERIAL_rawMode = 1;
+    
+    //The receive task may be between its check of the flag and its read of the receive buffer. Wait until it has
+    //seen the flag: the ring buffer has one read position, two tasks reading at once would lose or repeat bytes
+    TickType_t start = xTaskGetTickCount();
+    while(!SERIAL_rawModeSeen && (xTaskGetTickCount() - start) < SERIAL_RAW_MODE_WAIT) vTaskDelay(1);
+    
     SERIAL_flush();
 }
 

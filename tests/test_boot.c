@@ -320,11 +320,14 @@ XFAIL(flash_image_with_lf_line_endings, "BOOT_flashUD3 (Boot.c) only strips CR L
     CHECK_EQ(flash(), CYRET_SUCCESS);
 }
 
-XFAIL(flash_of_another_file_leaves_the_ud3_alone, "BOOT_flashUD3 (Boot.c) sends the UD3 into its bootloader before it "
-      "looks at the file; with an unreadable header it then never sends the exit command"){
+//the header line is read before the UD3 is sent into its bootloader
+TEST(flash_of_another_file_leaves_the_ud3_alone){
     strcpy(image, "hello\r\n");
-    flash();
+    CHECK_EQ(flash(), CYRET_ERR_LENGTH);
     CHECK_EQ(uart_queuedCount, 0);
+    CHECK_EQ(uart_flushes, 0);
+    CHECK_EQ(ud3.commands, 0);
+    CHECK_CONTAINS(fs_content(LOG), "Unknown error: 3");
 }
 
 XFAIL(exit_command_is_sent_before_its_buffer_is_freed, "CyBtldr_EndBootloadOperation (cybtldr_api.c) frees the packet right "

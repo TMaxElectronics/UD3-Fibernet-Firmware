@@ -49,6 +49,7 @@ static const char * BOOT_resultString(uint16_t err){
 
 /*
  * Writes a .cyacd image to the UD3: puts the UD3 into its bootloader and runs the Cypress bootloader host with the file.
+ * A file that doesn't start with the header line of a .cyacd image is refused before anything is sent to the UD3.
  * The progress and result are written to /UD3_flash.log. Returns BOOT_RESULT_DONE once the flash has run (whatever its
  * result, see the log; *flashResult gets the CYRET code if it isn't NULL), or why it couldn't be started.
  */
@@ -84,15 +85,7 @@ BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult){
 	unsigned char packetChkSumType;
     unsigned long blVer=0;
     
-    //tell the UD3 to restart into its bootloader. These are plain frames, which the UD3 accepts without a MIN handshake
-    min_send_frame(COMMS_UART, MIN_ID_SOCKET, (uint8_t *) BOOT_socketFrame, sizeof(BOOT_socketFrame));
-    min_send_frame(COMMS_UART, MIN_ID_TERM, (uint8_t *) BOOT_terminalFrame, sizeof(BOOT_terminalFrame) - 1);
-    
-    vTaskDelay(pdMS_TO_TICKS(3000));
-    
-    //from now on the UART carries the raw bootloader protocol
-    SERIAL_enterRawMode();
-    
+    //look at the file first: the UD3 is only touched if it starts with the header of a .cyacd image
     if(f_gets(buffer, BUFFER_SIZE, fp) != 0){
         lineLen = strlen(buffer);
         err = CyBtldr_ParseHeader(lineLen ,(unsigned char *)buffer , &siliconID , &siliconRev ,&packetChkSumType);
@@ -108,6 +101,15 @@ BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult){
 	comm1.MaxTransferSize =255;
     
     if(err==CYRET_SUCCESS){
+        //tell the UD3 to restart into its bootloader. These are plain frames, which the UD3 accepts without a MIN handshake
+        min_send_frame(COMMS_UART, MIN_ID_SOCKET, (uint8_t *) BOOT_socketFrame, sizeof(BOOT_socketFrame));
+        min_send_frame(COMMS_UART, MIN_ID_TERM, (uint8_t *) BOOT_terminalFrame, sizeof(BOOT_terminalFrame) - 1);
+        
+        vTaskDelay(pdMS_TO_TICKS(3000));
+        
+        //from now on the UART carries the raw bootloader protocol
+        SERIAL_enterRawMode();
+        
         CyBtldr_SetCheckSumType((CyBtldr_ChecksumType)packetChkSumType);
         f_printf(log, "Opened CYACD, found silicon ID: %u, silicon rev: %u\r\n", siliconID, siliconRev);
         err = CyBtldr_StartBootloadOperation(&comm1 ,siliconID, siliconRev ,&blVer);
@@ -140,6 +142,9 @@ BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult){
 		}
 		/* End Bootloader Operation */
 		CyBtldr_EndBootloadOperation();
+        
+        //back to MIN frames
+        SERIAL_leaveRawMode();
 	}
     
     const char * resultString = BOOT_resultString(err);
@@ -153,7 +158,6 @@ BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult){
     vPortFree(rowData);
     f_close(fp);
     f_close(log);
-    SERIAL_leaveRawMode();
     
     if(flashResult != NULL) *flashResult = err;
     return BOOT_RESULT_DONE;

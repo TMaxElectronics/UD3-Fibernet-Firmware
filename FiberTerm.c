@@ -38,6 +38,8 @@ void FIBER_termInit(void){
 }
 
 void FIBER_termFeed(const uint8_t * data, uint16_t length){
+    //an empty frame has no keys; FreeRTOS asserts on a write of 0 bytes (prvWriteBytesToBuffer, debug builds)
+    if(data == NULL || length == 0) return;
     //keys of the two sides end up in the order their frames arrive (a frame is never split by the other side's)
     if(!xSemaphoreTake(streamRxWriteMutex, FIBER_TERM_FEED_LOCK_TICKS)) return;
     xStreamBufferSend(streamRx, data, length, 2);

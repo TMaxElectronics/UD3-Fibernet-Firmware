@@ -190,6 +190,22 @@ TEST(keys_from_both_sides_end_up_in_one_line){
     CHECK_CONTAINS(uart_text, "Sent alarm: priority 2, text \"fire\", value 7");
 }
 
+//a debug frame without keys, from either side, is ignored (FreeRTOS asserts on a stream write of 0 bytes); the
+//terminal works afterwards
+TEST(empty_debug_frames_are_ignored){
+    MinFrame empty = minFrame_plain(MIN_ID_DEBUG, "", 0), frame = minFrame_plain(MIN_ID_DEBUG, "testAlarm 2 fire 7\r", 19);
+    setup();
+    datagram(empty.data, empty.length);
+    runDataHandler();
+    fromUD3(&empty);
+    CHECK_EQ(rtos_mutexesHeld, 0);
+    CHECK_EQ(FIBER_termGetKey(TERM_handle, 0), 0);      //nothing arrived
+    datagram(frame.data, frame.length);
+    runDataHandler();
+    task_run("Term");
+    CHECK_CONTAINS(uart_text, "Sent alarm: priority 2, text \"fire\", value 7");
+}
+
 //while the UD3 is flashed the terminal can still be reached from the PC
 TEST(udp_keys_arrive_while_flashing){
     MinFrame frame = minFrame_plain(MIN_ID_DEBUG, "x", 1);

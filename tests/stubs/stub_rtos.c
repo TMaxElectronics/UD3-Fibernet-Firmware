@@ -2,6 +2,8 @@
 #include <setjmp.h>
 #include <sanitizer/asan_interface.h>
 #include "test.h"
+#include <stdio.h>
+#include <stdlib.h>
 #include "stub_rtos.h"
 
 //---------------------------------------------------------------------------------------------------------------- heap
@@ -195,6 +197,8 @@ StreamBufferHandle_t xStreamBufferGenericCreate(size_t size, size_t trigger, Bas
 
 size_t xStreamBufferSend(StreamBufferHandle_t handle, const void * data, size_t length, TickType_t ticks){
     FakeStream * stream = (FakeStream *) handle;
+    //as FreeRTOS: configASSERT(pvTxData), and configASSERT(xCount > 0) in prvWriteBytesToBuffer
+    if(data == NULL || length == 0){ fprintf(stderr, "xStreamBufferSend: assert (no data)\n"); abort(); }
     if(length > stream->size - stream->length){
         length = stream->size - stream->length;
         rtos_ticks += ticks;

@@ -8,9 +8,10 @@
 #include "TTerm.h"
 
 //Reads the config file ([network] dhcp, ip, netmask, gateway, dns and [com] baudrate) and applies what it finds.
-//Returns 1 if the file could be read without an error, 0 if it is missing or has a line that can't be parsed
-//(the lines that can be parsed are applied anyway)
-unsigned NETCFG_loadFile(const char * path);
+//Returns 0 if the whole file was read, the number of the first line that
+//couldn't be read (the other lines are applied all the same), or a negative number if there is no file (-1) or no
+//memory (-2): nothing was changed then
+int NETCFG_loadFile(const char * path);
 
 void NETCFG_setDhcpEnabled(uint8_t active);
 uint8_t NETCFG_isDhcpEnabled();

@@ -60,17 +60,21 @@ static void STARTUP_task(void * params){
     
     vTaskDelay(pdMS_TO_TICKS(STARTUP_CONFIG_DELAY_MS));
     
-    int flag=0;
+    //the file can only be opened once the FS task has mounted the card: try a few times
+    int configResult = -1;
     for(int i=0;i<STARTUP_CONFIG_TRIES;i++){
-        flag = !NETCFG_loadFile(CONFIG_FILE_PATH);
-        if(flag==0){
+        configResult = NETCFG_loadFile(CONFIG_FILE_PATH);
+        if(configResult >= 0){
             break;
         }
         vTaskDelay(pdMS_TO_TICKS(STARTUP_CONFIG_DELAY_MS));
     }
-    if(flag != 0){
+    if(configResult < 0){
         COMMS_pushAlarm(ALARM_PRIO_WARN, "FiberNet: No config file starting default", ALARM_NO_VALUE);
         NETCFG_setDhcpEnabled(pdTRUE);
+    }else if(configResult > 0){
+        //a line that couldn't be read: all other lines are applied (also "dhcp = false"), the alarm's value is the line
+        COMMS_pushAlarm(ALARM_PRIO_WARN, "FiberNet: error in config.ini, line", configResult);
     }
 
     COMMS_pushAlarm(ALARM_PRIO_INFO, "FiberNet: is waiting for ID", ALARM_NO_VALUE);

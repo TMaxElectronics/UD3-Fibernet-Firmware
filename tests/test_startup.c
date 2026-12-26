@@ -222,11 +222,23 @@ TEST(config_missing_file_uses_dhcp_and_raises_an_alarm){
     CHECK_EQ(net_initCount, 1);
 }
 
-XFAIL(config_wrong_line_does_not_turn_dhcp_on, "STARTUP_task (startup.c) treats a line ini_parse() can't read like a "
-      "missing config file: DHCP is switched on although the file says dhcp = false"){
-    startWithConfig("[network]\r\ndhcp = false\r\nip = 10.1.2.3\r\nthis line has no equals sign\r\n");
+//a line that can't be read is reported (the alarm's value is its number), the rest of the file counts
+TEST(config_wrong_line_does_not_turn_dhcp_on){
+    startWithConfig("[network]\r\ndhcp = false\r\nip = 10.1.2.3\r\nthis line has no equals sign\r\nnetmask = 255.0.0.0\r\n");
     CHECK_EQ(net_ip, IP("10.1.2.3"));
+    CHECK_EQ(net_mask, IP("255.0.0.0"));
     CHECK_EQ(NETCFG_isDhcpEnabled(), pdFALSE);
+    CHECK_EQ(alarmCount("FiberNet: error in config.ini, line"), 1);
+    CHECK_EQ(alarmCount("FiberNet: No config file starting default"), 0);
+    for(unsigned i = 0; i < uart_queuedCount; i++){
+        if(uart_queued[i].data[3] == MIN_ID_ALARM && strstr((char *) &uart_queued[i].data[10], "config.ini")) CHECK_EQ(uart_queued[i].data[6], 4);
+    }
+}
+
+TEST(config_good_file_raises_no_alarm){
+    startWithConfig("[network]\r\ndhcp = false\r\n");
+    CHECK_EQ(alarmCount("FiberNet: error in config.ini, line"), 0);
+    CHECK_EQ(alarmCount("FiberNet: No config file starting default"), 0);
 }
 
 //------------------------------------------------------------------------------------------------------------- boot file

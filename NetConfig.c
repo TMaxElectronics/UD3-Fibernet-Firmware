@@ -62,8 +62,8 @@ static int NETCFG_iniHandler(void* user, const char* section, const char* name, 
     return 1;
 }
 
-unsigned NETCFG_loadFile(const char * path){
-    return ini_parse(path, NETCFG_iniHandler, NULL) == 0;
+int NETCFG_loadFile(const char * path){
+    return ini_parse(path, NETCFG_iniHandler, NULL);
 }
 
 void NETCFG_setMacFromSerial(uint32_t serial){

@@ -313,11 +313,23 @@ TEST(flash_without_memory){
     CHECK_EQ(fs_openFiles(), 0);
 }
 
-XFAIL(flash_image_with_lf_line_endings, "BOOT_flashUD3 (Boot.c) only strips CR LF: an image with LF line endings (saved "
-      "by an editor, checked out by git) fails with error 3, after the UD3 was sent into its bootloader"){
+//an image saved by an editor or checked out by git
+TEST(flash_image_with_lf_line_endings){
     imageStart("\n");
     imageRow(0, 20, 288, "\n");
+    imageRow(0, 21, 288, "\n");
     CHECK_EQ(flash(), CYRET_SUCCESS);
+    checkRow(0, 20, 288);
+    checkRow(0, 21, 288);
+}
+
+TEST(flash_image_with_empty_lines){
+    imageStart("\r\n");
+    imageRow(0, 20, 288, "\r\n\r\n");
+    imageRow(0, 21, 288, "\r\n\r\n\n");
+    CHECK_EQ(flash(), CYRET_SUCCESS);
+    CHECK_EQ(ud3.programmed, 2);
+    checkRow(0, 21, 288);
 }
 
 //the header line is read before the UD3 is sent into its bootloader

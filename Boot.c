@@ -47,6 +47,13 @@ static const char * BOOT_resultString(uint16_t err){
     }
 }
 
+//cuts the line ending (CR LF or LF alone) off a line read with f_gets, returns the length that remains
+static uint32_t BOOT_stripLineEnd(char * line){
+    uint32_t length = strlen(line);
+    while(length > 0 && (line[length - 1] == '\n' || line[length - 1] == '\r')) line[--length] = 0;
+    return length;
+}
+
 /*
  * Writes a .cyacd image to the UD3: puts the UD3 into its bootloader and runs the Cypress bootloader host with the file.
  * A file that doesn't start with the header line of a .cyacd image is refused before anything is sent to the UD3.
@@ -87,7 +94,7 @@ BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult){
     
     //look at the file first: the UD3 is only touched if it starts with the header of a .cyacd image
     if(f_gets(buffer, BUFFER_SIZE, fp) != 0){
-        lineLen = strlen(buffer);
+        lineLen = BOOT_stripLineEnd(buffer);
         err = CyBtldr_ParseHeader(lineLen ,(unsigned char *)buffer , &siliconID , &siliconRev ,&packetChkSumType);
     }else{
         err = CYRET_ERR_EOF;
@@ -116,12 +123,11 @@ BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult){
         f_printf(log, "Opened connection res: %u blVer: %u\r\n", err, blVer);
 		while((err == CYRET_SUCCESS)&& ( f_gets(buffer, BUFFER_SIZE, fp) !=  0 ))
 		{
-            /* Get the string length for the line and strip the CRLF*/
-			lineLen =  strlen(buffer);
-            if(lineLen >= 2 && buffer[lineLen-2]==0x0d && buffer[lineLen-1]==0x0a){
-                buffer[lineLen-2]=0x00;
-                lineLen-=2;
-            }
+            /* Get the string length for the line and strip the line ending (CR LF or LF) */
+			lineLen = BOOT_stripLineEnd(buffer);
+            
+            //an empty line (usually at the end of the file) is not a row
+            if(lineLen == 0) continue;
 			
 			/*Parse row data*/
 			err = CyBtldr_ParseRowData((unsigned int)lineLen,(unsigned char *)buffer, &arrayId, &rowNum, rowData, &rowSize, &checksum);

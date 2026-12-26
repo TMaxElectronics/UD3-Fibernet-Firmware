@@ -24,6 +24,8 @@ char uart_text[65536];
 static size_t textLength = 0;
 
 static unsigned rawMode = 0;
+void (*uart_onRawWrite)(const uint8_t * data, uint32_t length, unsigned freeAfterSend) = NULL;
+uint32_t (*uart_onRawRead)(uint8_t * dst, uint32_t length) = NULL;
 
 void uart_clearText(void){ textLength = 0; uart_text[0] = 0; }
 void uart_setRawMode(unsigned on){ rawMode = on; }
@@ -36,7 +38,18 @@ void SERIAL_enterRawMode(){ rawMode = 1; uart_flushes++; }
 void SERIAL_leaveRawMode(){ rawMode = 0; uart_flushes++; }
 unsigned SERIAL_isRawMode(){ return rawMode; }
 
+uint32_t SERIAL_rawRead(uint8_t * dst, uint32_t length){
+    if(!rawMode) FAIL("SERIAL_rawRead() outside of raw mode");
+    return uart_onRawRead ? uart_onRawRead(dst, length) : 0;
+}
+
 void SERIAL_queBuffer(uint8_t * data, uint32_t length, unsigned freeAfterSend){
+    //the bootloader protocol goes to the test's simulation of the UD3's bootloader
+    if(rawMode && uart_onRawWrite){
+        uart_onRawWrite(data, length, freeAfterSend);
+        if(freeAfterSend) vPortFree(data);
+        return;
+    }
     if(uart_queuedCount == 64) FAIL("too much data for the UART");
     UartBuffer * buffer = &uart_queued[uart_queuedCount++];
     if(length > sizeof(buffer->data)) FAIL("UART buffer of %u bytes", length);

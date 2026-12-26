@@ -10,6 +10,7 @@
 
 #include "communication_api.h"
 #include <xc.h>
+#include <string.h>
 #include "SerialLink.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -78,7 +79,14 @@ int BOOT_commClose(void)
 *******************************************************************************/
 int BOOT_commWrite(uint8_t* wrData, int byteCnt)
 {
-    SERIAL_queBuffer(wrData, byteCnt, 0);
+    if(byteCnt <= 0) return(CYRET_SUCCESS);
+    
+    //The buffer is only queued here and sent later by the send task, while the caller (cybtldr_api.c) reuses its
+    //buffer for the next packet and frees it right after the last one. So queue a copy that the send task frees.
+    uint8_t * copy = pvPortMalloc(byteCnt);
+    if(copy == NULL) return(CYRET_ERR_COMM_MASK);
+    memcpy(copy, wrData, byteCnt);
+    SERIAL_queBuffer(copy, byteCnt, 1);
 	return(CYRET_SUCCESS);
 }
 
@@ -103,13 +111,16 @@ int BOOT_commRead(uint8_t* rdData, int byteCnt)
 {
     int bytesRead=0;
     uint32_t timeout = 400;
-    while(bytesRead < byteCnt && timeout){
+    while(1){
         //take what has arrived so far
         uint32_t count = SERIAL_rawRead(rdData, byteCnt - bytesRead);
         rdData += count;
         bytesRead += count;
-        timeout--;
-        if(!timeout) return(CYRET_ERR_COMM_MASK);
+        
+        //done? (checked before the timeout: the last try counts too)
+        if(bytesRead >= byteCnt) break;
+        
+        if(--timeout == 0) return(CYRET_ERR_COMM_MASK);
         vTaskDelay(1);
     }
     

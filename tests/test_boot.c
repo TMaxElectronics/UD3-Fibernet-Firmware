@@ -1,7 +1,7 @@
 /*
- * Boot.c with the Cypress bootloader host (cybtldr_*.c): flashing a .cyacd image to the UD3. The other end is a small
- * simulation of the UD3's bootloader behind BOOT_commWrite() / BOOT_commRead() (communication_api.c isn't compiled: it reads the
- * DMA registers).
+ * Boot.c with the Cypress bootloader host (cybtldr_*.c) and its connection to the serial link (communication_api.c):
+ * flashing a .cyacd image to the UD3. The other end is a small simulation of the UD3's bootloader behind the raw
+ * mode of the serial link (uart_onRawWrite / uart_onRawRead of the stubs).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,15 +34,15 @@ static struct{
     uint8_t pending[ROW_SIZE * 2];
     unsigned pendingLength;
     uint8_t answer[64];
-    unsigned answerLength;
-    unsigned entered, left, commands, sizeQueries, programmed, longest;
+    unsigned answerLength, answerRead;
+    unsigned entered, left, commands, sizeQueries, programmed, longest, borrowed;
     //faults
     int silent, corruptRow, firstStatus;
+    unsigned answerDelay;       //the answer arrives after this many tries to read it
     uint32_t siliconId, version;
     unsigned lastRow;
 } ud3 = {.corruptRow = -1, .siliconId = SILICON_ID, .version = 0x010203, .lastRow = ROWS - 1};
 
-static const uint8_t * lastWritten;
 static TickType_t lastWrittenAt;
 
 static uint16_t sum(const uint8_t * data, unsigned length){
@@ -60,26 +60,28 @@ static void answer(uint8_t status, const void * data, unsigned length){
     ud3.answerLength = 7 + length;
 }
 
-int BOOT_commOpen(void){ return CYRET_SUCCESS; }
-int BOOT_commClose(void){ return CYRET_SUCCESS; }
+static unsigned readTries;
 
-int BOOT_commWrite(uint8_t * packet, int length){
+//a packet the firmware queued on the serial link in raw mode
+static void ud3Write(const uint8_t * packet, uint32_t length, unsigned freeAfterSend){
     CHECK_EQ(SERIAL_isRawMode(), 1);
-    lastWritten = packet;
     lastWrittenAt = rtos_ticks;
     ud3.commands++;
+    if(!freeAfterSend) ud3.borrowed++;
+    readTries = 0;
     if(length > ud3.longest) ud3.longest = length;
 
     //the packet itself: start, command, length, data, checksum, end
     unsigned dataLength = packet[2] | (packet[3] << 8);
-    uint8_t * data = &packet[4];
+    const uint8_t * data = &packet[4];
     CHECK_EQ(packet[0], 0x01);
     CHECK_EQ(length, dataLength + 7);
     CHECK_EQ(packet[length - 1], 0x17);
     CHECK_EQ(packet[length - 3] | (packet[length - 2] << 8), sum(packet, length - 3));
 
     ud3.answerLength = 0;
-    if(ud3.silent) return CYRET_SUCCESS;
+    ud3.answerRead = 0;
+    if(ud3.silent) return;
     unsigned row = data[1] | (data[2] << 8);
     switch(packet[1]){
         case 0x38:{     //enter
@@ -121,17 +123,16 @@ int BOOT_commWrite(uint8_t * packet, int length){
             break;
         default: FAIL("unknown bootloader command 0x%02x", packet[1]);
     }
-    return CYRET_SUCCESS;
 }
 
-int BOOT_commRead(uint8_t * data, int length){
-    if(ud3.answerLength < length){
-        rtos_ticks += 400;
-        return CYRET_ERR_COMM_MASK;
-    }
-    memcpy(data, ud3.answer, length);
-    rtos_ticks++;
-    return CYRET_SUCCESS;
+//the firmware takes what has arrived of the answer
+static uint32_t ud3Read(uint8_t * dst, uint32_t length){
+    if(readTries++ < ud3.answerDelay) return 0;
+    uint32_t available = ud3.answerLength - ud3.answerRead;
+    if(length > available) length = available;
+    memcpy(dst, &ud3.answer[ud3.answerRead], length);
+    ud3.answerRead += length;
+    return length;
 }
 
 //--------------------------------------------------------------------------------------------------------- .cyacd images
@@ -165,6 +166,8 @@ static void setup(void){
     rtos_schedulerState = taskSCHEDULER_RUNNING;
     uart_queuedCount = 0;
     uart_clearText();
+    uart_onRawWrite = ud3Write;
+    uart_onRawRead = ud3Read;
 }
 
 //flashes the image, returns the CYRET code
@@ -342,11 +345,27 @@ TEST(flash_of_another_file_leaves_the_ud3_alone){
     CHECK_CONTAINS(fs_content(LOG), "Unknown error: 3");
 }
 
-XFAIL(exit_command_is_sent_before_its_buffer_is_freed, "CyBtldr_EndBootloadOperation (cybtldr_api.c) frees the packet right "
-      "after BOOT_commWrite(), which only queues the pointer (SERIAL_queBuffer, freeAfterSend 0): the DMA still reads it"){
+//The Cypress host reuses its packet buffer and frees it right after the exit command, while the serial link only
+//queues what it is given: every packet has to be queued as a copy that the send task frees
+TEST(packets_are_queued_as_copies){
     imageStart("\r\n");
-    flash();
-    CHECK(heap_freedAt(lastWritten) > lastWrittenAt);
+    imageRow(0, 20, 288, "\r\n");
+    CHECK_EQ(flash(), CYRET_SUCCESS);
+    CHECK(ud3.commands >= 5);
+    CHECK_EQ(ud3.borrowed, 0);
+}
+
+//BOOT_commRead tries 400 times, one tick apart
+TEST(flash_answer_at_the_last_try){
+    ud3.answerDelay = 399;
+    imageStart("\r\n");
+    CHECK_EQ(flash(), CYRET_SUCCESS);
+}
+
+TEST(flash_answer_too_late){
+    ud3.answerDelay = 400;
+    imageStart("\r\n");
+    CHECK_EQ(flash(), CYRET_ERR_COMM_MASK);
 }
 
 //--------------------------------------------------------------------------------------------------- "boot" in the terminal

@@ -1,7 +1,7 @@
 /*
  * Functions that linked firmware code refers to but no test calls. Defined without the real headers and parameters, so
  * a changed signature doesn't matter. If the linker misses another one after a change of the firmware, add it here.
- * Weak: a test that needs one defines it itself (test_boot.c: the bootloader connection).
+ * Weak: a test that needs one defines it itself.
  */
 #include "test.h"
 
@@ -16,12 +16,6 @@ UNUSED(xTaskGetCurrentTaskHandle)
 UNUSED(f_mount)
 UNUSED(f_chdir)
 UNUSED(f_rename)
-
-//communication_api.c: the UART end of the bootloader connection
-UNUSED(BOOT_commOpen)
-UNUSED(BOOT_commClose)
-UNUSED(BOOT_commRead)
-UNUSED(BOOT_commWrite)
 
 //top, iotop and the editor tte only draw on the terminal
 __attribute__((weak)) int REGISTER_apps(void * list){ return 0xff; }

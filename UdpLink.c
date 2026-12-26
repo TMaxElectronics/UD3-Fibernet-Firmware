@@ -19,6 +19,10 @@
 #include "NetConfig.h"
 #include "LED.h"
 
+#if COMMS_UDP_BUFFER_SIZE < MIN_FORWARD_BUFFER_SIZE
+#error "COMMS_UDP_BUFFER_SIZE is smaller than the longest MIN frame"
+#endif
+
 static char FIND_queryString[] = "FINDReq=1;";
 //the host we got the last datagram from: frames from the UD3 go there
 static struct freertos_sockaddr lastClient;
@@ -133,7 +137,7 @@ void UDP_dataTask(void * params){
 
 void UDP_discoverTask(void * params){
     int32_t receivedDataLength;
-    uint8_t * udpData = pvPortMalloc(COMMS_UDP_BUFFER_SIZE);
+    uint8_t * udpData = pvPortMalloc(FIND_QUERY_BUFFER_SIZE);
     struct freertos_sockaddr dataPort;
     Socket_t discoverySocet;
     struct freertos_sockaddr discoverClient;
@@ -148,7 +152,7 @@ void UDP_discoverTask(void * params){
 	FreeRTOS_bind( discoverySocet, &dataPort, sizeof( dataPort ) );
 
 	while(1){
-		receivedDataLength = FreeRTOS_recvfrom(discoverySocet, udpData, COMMS_UDP_BUFFER_SIZE, 0, &discoverClient, &dClientLength);
+		receivedDataLength = FreeRTOS_recvfrom(discoverySocet, udpData, FIND_QUERY_BUFFER_SIZE, 0, &discoverClient, &dClientLength);
         
         //check if we have received data or are here because of a timeout
         if(receivedDataLength == sizeof(FIND_queryString)){

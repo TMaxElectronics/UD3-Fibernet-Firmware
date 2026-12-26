@@ -173,12 +173,13 @@ TEST(udp_waits_for_memory_for_the_next_buffer){
     CHECK_EQ(uart_queuedCount, 2);
 }
 
-XFAIL(udp_longest_transport_frame_is_forwarded, "COMMS_UDP_BUFFER_SIZE (AppConfig.h) is 300: a transport frame with "
-      "stuff bytes can have about 400, the end of longer datagrams is lost"){
+//255 bytes of 0xaa: a stuff byte after every second one
+TEST(udp_longest_transport_frame_is_forwarded){
     uint8_t payload[255];
     memset(payload, 0xaa, sizeof(payload));
     MinFrame frame = minFrame_transport(20, 5, payload, sizeof(payload));
     CHECK(frame.length > 300 && frame.length <= MIN_FORWARD_BUFFER_SIZE);
+    CHECK_EQ(COMMS_UDP_BUFFER_SIZE, MIN_FORWARD_BUFFER_SIZE);
     setup();
     datagram(frame.data, frame.length);
     runDataHandler();
@@ -314,6 +315,7 @@ TEST(find_other_packets_are_ignored){
     runDiscovery("FINDReq=1;", 10);                             //without the NUL
     runDiscovery("FINDReq=2;", 11);
     runDiscovery("FINDReq=1;\0\0", 12);
+    runDiscovery("FINDReq=1;\0 and much more than the receive buffer takes", 60);
     CHECK_EQ(data->sentCount, 0);
 }
 

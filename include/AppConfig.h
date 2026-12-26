@@ -86,8 +86,11 @@
 #define ID_RETRY_INTERVAL_MS    500
 
 //--------------------------------------------------------------------------------------------------- buffer sizes
-//buffer for one datagram from the PC (one MIN frame)
-#define COMMS_UDP_BUFFER_SIZE   300
+//receive buffer of the data socket: the longest MIN frame on the wire (255 payload bytes, all of them stuffed), the
+//same size min.c uses for the frames it forwards (MIN_FORWARD_BUFFER_SIZE in min.h). A longer datagram is cut off
+#define COMMS_UDP_BUFFER_SIZE   402
+//receive buffer of the discovery socket: the query has 11 bytes, anything longer is not a query
+#define FIND_QUERY_BUFFER_SIZE  32
 //buffer for the discovery reply
 #define FIND_MAX_RESPONSE_SIZE  512
 //terminal input waiting to be processed (bytes)

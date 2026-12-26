@@ -451,9 +451,8 @@ TEST(row){
     CHECK_EQ(parseRow("", data, &row, &size), CYRET_ERR_LENGTH);
 }
 
-XFAIL(row_with_an_odd_number_of_digits, "CyBtldr_ParseRowData (cybtldr_parse.c) goes on after CyBtldr_FromAscii failed "
-      "and reads rowData[-1]; harmless today, the row is refused anyway"){
+TEST(row_with_an_odd_number_of_digits){
     uint8_t * data = pvPortMalloc(300);
     unsigned short row, size;
-    CHECK(parseRow(":0100FF0003AABBCCE", data, &row, &size) != CYRET_SUCCESS);
+    CHECK_EQ(parseRow(":0100FF0003AABBCCE", data, &row, &size), CYRET_ERR_LENGTH);
 }

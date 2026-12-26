@@ -81,20 +81,24 @@ int CyBtldr_ParseRowData(unsigned int bufSize, unsigned char* buffer, unsigned c
     {
         err = CyBtldr_FromAscii(bufSize - 1, &buffer[1], &hexSize, rowData);
 
-        *arrayId = rowData[0];
-        *rowNum = (rowData[1] << 8) | (rowData[2]);
-        *size = (rowData[3] << 8) | (rowData[4]);
-        *checksum = (rowData[hexSize - 1]);
-
-        if ((*size + MIN_SIZE) == hexSize)
+        //nothing was converted if that failed (odd number of digits): rowData and hexSize are not valid
+        if (CYRET_SUCCESS == err)
         {
-            for (i = 0; i < *size; i++)
+            *arrayId = rowData[0];
+            *rowNum = (rowData[1] << 8) | (rowData[2]);
+            *size = (rowData[3] << 8) | (rowData[4]);
+            *checksum = (rowData[hexSize - 1]);
+
+            if ((*size + MIN_SIZE) == hexSize)
             {
-                rowData[i] = (rowData[DATA_OFFSET + i]);
+                for (i = 0; i < *size; i++)
+                {
+                    rowData[i] = (rowData[DATA_OFFSET + i]);
+                }
             }
+            else
+                err = CYRET_ERR_DATA;
         }
-        else
-            err = CYRET_ERR_DATA;
     }
     else
         err = CYRET_ERR_CMD;

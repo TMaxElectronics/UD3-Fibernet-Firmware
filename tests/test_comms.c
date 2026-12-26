@@ -236,6 +236,42 @@ TEST(uart_frames_before_the_first_client_are_dropped){
     CHECK_EQ(socket->sentCount, 0);
 }
 
+//only a host that sends MIN frames becomes the client
+static const struct freertos_sockaddr OTHER = {.sin_port = 0x7777, .sin_addr = 0x0b00a8c0};
+static MinFrame hello;
+static unsigned otherSendsFrame;
+static void scriptTwoHosts(Socket_t socket){
+    net_receive(socket, hello.data, hello.length);
+    socket->rx[socket->rxCount - 1].from = CLIENT;
+    if(otherSendsFrame) net_receive(socket, hello.data, hello.length); else net_receive(socket, "hello, is anybody there?", 24);
+    socket->rx[socket->rxCount - 1].from = OTHER;
+}
+static struct freertos_sockaddr clientAfterTwoHosts(unsigned secondIsFrame){
+    MinFrame frame = minFrame_transport(9, 1, "abc", 3);
+    hello = minFrame_plain(MIN_ID_WD, "\x01", 1);
+    otherSendsFrame = secondIsFrame;
+    setup();
+    net_onCreate = scriptTwoHosts;
+    task_call(UDP_dataTask, NULL);
+    Socket_t socket = net_created(net_createdCount() - 1);
+    CHECK_EQ(socket->rxRead, 2);
+    fromUD3(&frame);
+    CHECK_EQ(socket->sentCount, 1);
+    return socket->sent[0].to;
+}
+
+TEST(other_datagrams_do_not_take_the_link_over){
+    struct freertos_sockaddr to = clientAfterTwoHosts(0);
+    CHECK_EQ(to.sin_port, CLIENT.sin_port);
+    CHECK_EQ(to.sin_addr, CLIENT.sin_addr);
+}
+
+TEST(last_host_with_a_min_frame_is_the_client){
+    struct freertos_sockaddr to = clientAfterTwoHosts(1);
+    CHECK_EQ(to.sin_port, OTHER.sin_port);
+    CHECK_EQ(to.sin_addr, OTHER.sin_addr);
+}
+
 TEST(uart_frames_without_link_are_dropped){
     MinFrame frame = minFrame_transport(9, 1, "abc", 3);
     setup();

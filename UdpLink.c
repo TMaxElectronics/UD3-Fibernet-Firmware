@@ -24,9 +24,10 @@
 #endif
 
 static char FIND_queryString[] = "FINDReq=1;";
-//the host we got the last datagram from: frames from the UD3 go there
+//the host we got the last MIN frame from: frames from the UD3 go there. Written by the data task and read by the
+//tasks that send to the PC, so both copy it in a critical section
 static struct freertos_sockaddr lastClient;
-static uint32_t clientLength = sizeof(lastClient);
+static const uint32_t clientLength = sizeof(lastClient);
 static volatile unsigned haveClient = pdFALSE;     //set once a host has sent us anything, until then lastClient is invalid
 static Socket_t dataSocket = NULL;
 static ConnStats_t ConnectionStats;
@@ -100,6 +101,8 @@ void UDP_dataTask(void * params){
     int32_t receivedDataLength;
     uint8_t * udpData = pvPortMalloc(COMMS_UDP_BUFFER_SIZE);
     struct freertos_sockaddr dataPort;
+    struct freertos_sockaddr sender;
+    uint32_t senderLength = sizeof(sender);
 
     //set up the socket for the data
 	dataSocket = FreeRTOS_socket(FREERTOS_AF_INET, FREERTOS_SOCK_DGRAM, FREERTOS_IPPROTO_UDP);
@@ -119,14 +122,20 @@ void UDP_dataTask(void * params){
             }
         }
 
-		receivedDataLength = FreeRTOS_recvfrom(dataSocket, udpData, COMMS_UDP_BUFFER_SIZE, 0, &lastClient, &clientLength);
+		receivedDataLength = FreeRTOS_recvfrom(dataSocket, udpData, COMMS_UDP_BUFFER_SIZE, 0, &sender, &senderLength);
 
         //check if we have received data or are here because of a timeout
         if(receivedDataLength > 0){
-            haveClient = pdTRUE;
-
             //do a quick check on the received data. If it is a valid min frame and has the transport bit set we can immediately forward it without checking anything
             uint16_t length = UDP_classifyFrame(udpData, receivedDataLength);
+
+            //whoever sends us MIN frames gets the UD3's frames from now on (anything else doesn't change that)
+            if(length != MIN_FRAME_INVALID){
+                taskENTER_CRITICAL();
+                lastClient = sender;
+                haveClient = pdTRUE;
+                taskEXIT_CRITICAL();
+            }
             ConnectionStats.rxPacketsTotal++;
             ConnectionStats.rxBytesLast += receivedDataLength;
 
@@ -196,7 +205,13 @@ void UDP_sendToLastClient(uint8_t * data, uint16_t dataLength){
     //nobody to send it to yet
     if(!haveClient || dataSocket == NULL) return;
     if(!ETH_CheckLinkUp()) return;
-    FreeRTOS_sendto(dataSocket, data, dataLength, 0, &lastClient, clientLength);
+
+    //the data task may be writing a new client right now
+    struct freertos_sockaddr client;
+    taskENTER_CRITICAL();
+    client = lastClient;
+    taskEXIT_CRITICAL();
+    FreeRTOS_sendto(dataSocket, data, dataLength, 0, &client, clientLength);
 }
 
 //quickly check if a received UDP packet is a min transport frame, a normal min frame or something entirely different (This does mean that min frames have to be aligned to a single UDP packet)

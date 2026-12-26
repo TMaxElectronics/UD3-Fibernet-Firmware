@@ -46,9 +46,17 @@ int CyBtldr_ParseHeader(unsigned int bufSize, unsigned char* buffer, unsigned lo
     const unsigned int LENGTH_CHKSUM = LENGTH_ID + 1; //1-checksum type
 
     unsigned short rowSize;
-    unsigned char* rowData = pvPortMalloc(MAX_BUFFER_SIZE);
+    unsigned char* rowData;
+    int err;
 
-    int err = CyBtldr_FromAscii(bufSize, buffer, &rowSize, rowData);
+    //the converted line has to fit into the buffer
+    if (bufSize / 2 > MAX_BUFFER_SIZE)
+        return CYRET_ERR_LENGTH;
+    rowData = pvPortMalloc(MAX_BUFFER_SIZE);
+    if (rowData == NULL)
+        return CYRET_ERR_UNK;
+
+    err = CyBtldr_FromAscii(bufSize, buffer, &rowSize, rowData);
 
     if (CYRET_SUCCESS == err)
     {

@@ -43,8 +43,8 @@ int CyBtldr_ValidateRow(unsigned char arrayId, unsigned short rowNum)
     unsigned long outSize;
     unsigned short minRow = 0;
     unsigned short maxRow = 0;
-    unsigned char* inBuf = pvPortMalloc(MAX_COMMAND_SIZE);
-    unsigned char* outBuf = pvPortMalloc(MAX_COMMAND_SIZE);
+    //uses the buffers of the running bootload operation (every caller builds its own command after this call),
+    //it used to allocate two more of the same size for every row
     unsigned char status = CYRET_SUCCESS;
     int err = CYRET_SUCCESS;
 
@@ -78,8 +78,6 @@ int CyBtldr_ValidateRow(unsigned char arrayId, unsigned short rowNum)
     }
     else
         err = CYRET_ERR_ARRAY;
-    vPortFree(inBuf);
-    vPortFree(outBuf);
     return err;
 }
 
@@ -99,6 +97,9 @@ int CyBtldr_StartBootloadOperation(CyBtldr_CommunicationsData* comm, unsigned lo
     int err;
 
     g_comm = comm;
+    //no memory: CyBtldr_EndBootloadOperation() frees what was allocated
+    if (inBuf == NULL || outBuf == NULL)
+        return CYRET_ERR_UNK;
     for (i = 0; i < MAX_FLASH_ARRAYS; i++)
         g_validRows[i] = NO_FLASH_ARRAY_DATA;
 
@@ -173,10 +174,22 @@ int CyBtldr_EndBootloadOperation(void)
     unsigned long inSize;
     unsigned long outSize;
 
-    int err = CyBtldr_CreateExitBootLoaderCmd(inBuf, &inSize, &outSize);
+    //the exit command (8 bytes) is built on the stack, so it can be sent even if there was no memory for the
+    //buffers of the operation
+    unsigned char exitCmd[16];
+    int err = CYRET_ERR_UNK;
+
+    //not needed any more; freed first, so the heap has room for the copy of the exit command that WriteData queues
+    vPortFree(inBuf);
+    vPortFree(outBuf);
+    inBuf = NULL;
+    outBuf = NULL;
+
+    if (g_comm != NULL)
+        err = CyBtldr_CreateExitBootLoaderCmd(exitCmd, &inSize, &outSize);
     if (CYRET_SUCCESS == err)
     {
-        err = g_comm->WriteData(inBuf, inSize);
+        err = g_comm->WriteData(exitCmd, inSize);
 
         if (CYRET_SUCCESS == err)
             err = g_comm->CloseConnection();
@@ -185,8 +198,6 @@ int CyBtldr_EndBootloadOperation(void)
             err |= CYRET_ERR_COMM_MASK;
     }
     g_comm = NULL;
-    vPortFree(inBuf);
-    vPortFree(outBuf);
     return err;
 }
 

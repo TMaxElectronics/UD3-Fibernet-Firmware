@@ -88,6 +88,7 @@ static void ud3Write(const uint8_t * packet, uint32_t length, unsigned freeAfter
             uint32_t id = ud3.siliconId, version = ud3.version;
             uint8_t info[8] = {id, id >> 8, id >> 16, id >> 24, 0, version, version >> 8, version >> 16};
             ud3.entered++;
+            ud3.pendingLength = 0;                              //a new start: data of an unfinished row is forgotten
             answer(0, info, 8);
             break;
         }
@@ -366,6 +367,30 @@ TEST(flash_answer_too_late){
     ud3.answerDelay = 400;
     imageStart("\r\n");
     CHECK_EQ(flash(), CYRET_ERR_COMM_MASK);
+}
+
+//with too little heap the flash fails at some point, but it must not crash, leak or leave the serial link in raw mode
+TEST(flash_with_any_allocation_failing){
+    imageStart("\r\n");
+    imageRow(0, 20, 288, "\r\n");
+    fs_addText("/fw.cyacd", image);
+    setup();
+    for(int allocations = 0; allocations < 100; allocations++){
+        unsigned blocks = heap_blocks();
+        uint16_t result = 0xffff;
+        heap_failAfter(allocations);
+        BOOT_RESULT started = BOOT_flashUD3("/fw.cyacd", &result);
+        heap_failAfter(-1);
+        CHECK_EQ(heap_blocks(), blocks);
+        CHECK_EQ(fs_openFiles(), 0);
+        CHECK_EQ(SERIAL_isRawMode(), 0);
+        if(started == BOOT_RESULT_DONE && result == CYRET_SUCCESS){
+            CHECK(allocations > 10);
+            checkRow(0, 20, 288);
+            return;
+        }
+    }
+    FAIL("the flash never worked");
 }
 
 //--------------------------------------------------------------------------------------------------- "boot" in the terminal

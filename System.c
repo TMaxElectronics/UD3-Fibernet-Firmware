@@ -64,6 +64,14 @@ void SYS_startRunTimeCounter(void){
     TMR_setEnabled(timer, 1);
 }
 
+uint32_t SYS_runTimeToLoad(uint32_t runTime, uint32_t sysTime){
+    //Right after the run time counter has wrapped around (every 6.4 h) the total is below one tick's worth, and the
+    //divisor would be 0: a division by zero is a trap on this CPU. No load can be told then
+    uint32_t divisor = sysTime / configTICK_RATE_HZ;
+    if(divisor == 0) return 0;
+    return runTime / divisor;
+}
+
 uint32_t SYS_getCPULoadFine(TaskStatus_t * taskStats, uint32_t taskCount, uint32_t sysTime){
     uint32_t currTask = 0;
     volatile TaskStatus_t * ct = &taskStats[0];
@@ -71,7 +79,9 @@ uint32_t SYS_getCPULoadFine(TaskStatus_t * taskStats, uint32_t taskCount, uint32
         ct = &taskStats[currTask];
         configASSERT(ct > 0xa0000000 && ct < 0xa0010000);
         if(strncmp(taskStats[currTask].pcTaskName, "IDLE", configMAX_TASK_NAME_LEN) == 0){
-            return configTICK_RATE_HZ - ((taskStats[currTask].ulRunTimeCounter) / (sysTime/configTICK_RATE_HZ));
+            if(sysTime < configTICK_RATE_HZ) return 0;      //too early to tell, see SYS_runTimeToLoad
+            uint32_t idle = SYS_runTimeToLoad(taskStats[currTask].ulRunTimeCounter, sysTime);
+            return (idle > configTICK_RATE_HZ) ? 0 : configTICK_RATE_HZ - idle;
         }
     }
     return -1;

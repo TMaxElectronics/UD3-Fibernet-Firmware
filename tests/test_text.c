@@ -352,3 +352,12 @@ TEST(task_state_names){
     CHECK_STR(SYS_getTaskStateString(eDeleted), "deleted");
     CHECK_STR(SYS_getTaskStateString(77), "invalid");
 }
+
+//----------------------------------------------------------------------------------------------------------- top's load
+//in 1/1000 of the total run time; the total is below 1000 counts for a moment after the run time counter wrapped
+TEST(load_of_a_task){
+    CHECK_EQ(SYS_runTimeToLoad(250000, 1000000), 250);
+    CHECK_EQ(SYS_runTimeToLoad(1000000, 1000000), 1000);
+    CHECK_EQ(SYS_runTimeToLoad(5, 999), 0);
+    CHECK_EQ(SYS_runTimeToLoad(5, 0), 0);
+}

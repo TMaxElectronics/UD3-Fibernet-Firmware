@@ -16,6 +16,8 @@ extern const char SYS_emptyBar[];
 //a non scheduler dependent wait function. Used in exception handlers where no interrupts are enabled
 void SYS_waitCP0(uint16_t length);
 
+//a task's share of the CPU in 1/1000 (run time counter of the task, of all tasks). 0 if sysTime is too small to tell
+uint32_t SYS_runTimeToLoad(uint32_t runTime, uint32_t sysTime);
 uint32_t SYS_getCPULoadFine(TaskStatus_t * taskStats, uint32_t taskCount, uint32_t sysTime);
 const char * SYS_getTaskStateString(eTaskState state);
 

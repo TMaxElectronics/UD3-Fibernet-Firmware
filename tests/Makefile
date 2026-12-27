@@ -10,10 +10,12 @@
 # as an error, so that the mark gets removed (XFAIL(...) -> TEST(...)) together with the fix.
 
 # ---- where the firmware files are: the only part to adapt when files move ----
+# (Pic32FastSd/include stays out, as in the firmware project: its older diskio.h would hide the one of RtosFs, depending on
+# the order in which make lists the folders, which is sorted from make 4.3 on)
 FW_DIRS  := .. ../THex ../ModulesGlue ../apps ../Modules/TTerm/Core ../Modules/Pic32FastSd
 FW_INC   := .. ../include ../THex/include ../apps ../FreeRTOS/Core/include \
             ../FreeRTOS/TCPIP/include ../FreeRTOS/TCPIP/portable/Compiler/GCC \
-            $(wildcard ../Modules/*/include) ../Modules/TTerm/Core/include ../Modules/TTerm/apps/include
+            $(filter-out ../Modules/Pic32FastSd/include,$(wildcard ../Modules/*/include)) ../Modules/TTerm/Core/include ../Modules/TTerm/apps/include
 
 # firmware files linked into every area; what a test doesn't reach is dropped by the linker (--gc-sections)
 FW       := min FiberComms FiberTerm UdpLink NetConfig UD3 Bootfile startup Board ini THex System FTP FTP_commands FS Boot communication_api cybtldr_api cybtldr_command cybtldr_parse \
@@ -28,8 +30,8 @@ FW_sd    := mmcpic32 FS
 
 AREAS := $(patsubst test_%.c,%,$(wildcard test_*.c))
 
-# Fixes of library bugs that are not committed in the submodules yet. The tests that show such a bug (XFAIL_TTERM,
-# XFAIL_UTILH in framework/test.h) are expected to fail with the library as committed and have to pass with the fix.
+# Fixes of library bugs in the submodules. The tests that show such a bug (XFAIL_TTERM, XFAIL_UTILH in framework/test.h)
+# are expected to fail with a library version from before the fixes and have to pass with them.
 # Which one it is, is read from the library's source; "make TTERM_FIXED=0" (or 1) overrides it.
 TTERM_FIXED ?= $(shell grep -q 'return TERM_ARGS_ERROR_STRING_LITERAL' ../Modules/TTerm/Core/TTerm.c && echo 1 || echo 0)
 UTILH_FIXED ?= $(shell grep -q 'f_gets returns its buffer' ../Modules/utilH/util.c && echo 1 || echo 0)
@@ -57,7 +59,7 @@ vpath %.c $(FW_DIRS)
 .SECONDARY:
 
 all: $(addprefix $(BUILD)/test_,$(AREAS))
-	@echo "libraries: TTerm $(if $(filter 1,$(TTERM_FIXED)),with the uncommitted fixes,as committed), utilH $(if $(filter 1,$(UTILH_FIXED)),with the uncommitted fixes,as committed), Pic32FastSd $(if $(filter 1,$(FASTSD_FIXED)),with the uncommitted fixes,as committed)"
+	@echo "libraries: TTerm $(if $(filter 1,$(TTERM_FIXED)),with the fixes,without the fixes), utilH $(if $(filter 1,$(UTILH_FIXED)),with the fixes,without the fixes), Pic32FastSd $(if $(filter 1,$(FASTSD_FIXED)),with the fixes,without the fixes)"
 	@fail=0; for t in $^; do ./$$t || fail=1; done; \
 	 if [ $$fail = 0 ]; then echo "ALL AREAS PASSED"; else echo "THERE ARE FAILURES"; exit 1; fi
 

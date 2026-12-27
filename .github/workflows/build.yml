@@ -1,0 +1,60 @@
+# Host tests and firmware build for every push and pull request.
+#
+# The firmware is built with the free mode of XC32, which ignores the project's optimisation -Os (that needs a PRO
+# licence). The hex in the artifact is therefore larger than, and not the same as, one built with a licence. It shows that
+# the firmware builds and fits; releases are made with tools/release.ps1, see docs/versioning-and-releases.md.
+name: Build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Host tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - run: make -C tests
+
+  firmware:
+    name: Firmware (XC32 free mode)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      TOOLCHAIN: /opt/fibernet-toolchain
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          # the version comes from the nearest tag
+          fetch-depth: 0
+      - run: sudo mkdir -p "$TOOLCHAIN" && sudo chown "$USER" "$TOOLCHAIN"
+      - name: Toolchain from the cache
+        id: toolchain
+        uses: actions/cache@v6
+        with:
+          path: /opt/fibernet-toolchain
+          key: toolchain-${{ hashFiles('tools/ci/install_xc32.sh') }}
+      - name: Install XC32 and the device pack
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          sudo sh tools/ci/install_xc32.sh "$TOOLCHAIN"
+          sudo chown -R "$USER" "$TOOLCHAIN"
+      - name: Version headers
+        run: sh tools/version/gen_version.sh
+      - name: Build
+        run: python3 tools/ci/build_firmware.py --xc32 "$TOOLCHAIN/xc32" --dfp "$TOOLCHAIN/dfp" --out dist/ci
+      - uses: actions/upload-artifact@v7
+        with:
+          name: UD3-Fibernet-free-mode
+          path: |
+            dist/ci/UD3-Fibernet.hex
+            dist/ci/UD3-Fibernet.map
+          if-no-files-found: error

@@ -436,6 +436,83 @@ TEST(stor_errors){
         "150 Ready to receive data\r\n550 Write error: SD card does not respond (1)\r\n");
 }
 
+//------------------------------------------------------------------------------------------------------------------ XCRC
+//bit by bit, to compare with
+static uint32_t crcReference(const uint8_t * data, size_t length){
+    uint32_t crc = 0xFFFFFFFF;
+    for(size_t i = 0; i < length; i++){
+        crc ^= data[i];
+        for(int bit = 0; bit < 8; bit++) crc = (crc & 1) ? (crc >> 1) ^ 0xEDB88320 : crc >> 1;
+    }
+    return ~crc;
+}
+
+TEST(xcrc_known_value){
+    fs_addText("/f", "123456789");
+    CHECK_STR(session("XCRC f\r\n"), WELCOME "250 CBF43926 9\r\n");
+    CHECK_EQ(net_createdCount(), listening);                    //no data connection
+}
+
+TEST(xcrc_empty_file){
+    fs_addText("/f", "");
+    CHECK_STR(session("XCRC f\r\n"), WELCOME "250 00000000 0\r\n");
+}
+
+TEST(xcrc_file_longer_than_the_buffer){
+    static uint8_t data[3001];
+    char expected[64];
+    for(unsigned i = 0; i < sizeof(data); i++) data[i] = (uint8_t) (i * 7 + (i >> 8));
+    fs_addFile("/big.bin", data, sizeof(data));
+    snprintf(expected, sizeof(expected), WELCOME "250 %08X 3001\r\n", crcReference(data, sizeof(data)));
+    CHECK_STR(session("XCRC big.bin\r\n"), expected);
+}
+
+TEST(xcrc_leading_zeros_and_upper_case){
+    //CRC-32 of "a" is E8B7BE43; of the four bytes below 0000AB1C would be luck, so only the format is checked
+    fs_addText("/f", "a");
+    CHECK_STR(session("XCRC f\r\n"), WELCOME "250 E8B7BE43 1\r\n");
+}
+
+TEST(xcrc_name_with_spaces_in_the_working_directory){
+    fs_addDir("/fw");
+    fs_addText("/fw/my image.cyacd", "123456789");
+    CHECK_STR(session("CWD fw\r\nXCRC my image.cyacd\r\n"), WELCOME "250 Directory changed\r\n250 CBF43926 9\r\n");
+}
+
+TEST(xcrc_errors){
+    fs_addDir("/d");
+    CHECK_STR(session("XCRC\r\nXCRC nothing\r\nXCRC no/f\r\nXCRC d\r\n"), WELCOME "504 Missing file name\r\n550 File not found\r\n"
+        "550 File not found\r\n550 File not found\r\n");
+}
+
+TEST(xcrc_read_error){
+    fs_addText("/f", "123456789");
+    fs_readResult = FR_DISK_ERR;
+    CHECK_STR(session("XCRC f\r\n"), WELCOME "451 Read error: SD card does not respond (1)\r\n");
+    CHECK_EQ(fs_openFiles(), 0);
+}
+
+TEST(xcrc_card_gone){
+    fs_addText("/f", "123456789");
+    fs_openResult = FR_DISK_ERR;
+    CHECK_STR(session("XCRC f\r\n"), WELCOME "451 Read error: SD card does not respond (1)\r\n");
+}
+
+static void lowHeapAtOnce(Socket_t socket, const char * data, size_t length){ heap_setFree(4999); }
+TEST(xcrc_little_free_heap){
+    fs_addText("/f", "123456789");
+    startServer();
+    control = net_newSocket();
+    net_receiveText(control, "XCRC f\r\nNOOP\r\n");
+    net_accept(control);
+    acceptClients();
+    net_onSend = lowHeapAtOnce;                                 //from the welcome message on
+    task_run("FTP Client");
+    heap_setFree(0);
+    CHECK_STR(control->tx, WELCOME "451 Out of memory\r\n200 OK\r\n");
+    CHECK_EQ(fs_openFiles(), 0);
+}
+
 //-------------------------------------------------------------------------------------------------- readable file errors
 TEST(open_errors_say_why){
     fs_addText("/f", "x");

@@ -12,6 +12,13 @@
 
 //a transfer is given up if no data could be sent or received for this long
 #define FTP_TRANSFER_STALL_MS 10000
+//Free heap below which FTP refuses new work. Running out of heap stops the whole board (vApplicationMallocFailedHook),
+//and the IP stack takes the buffer of every packet from the same heap, so FTP leaves a reserve instead of trying.
+//A client costs about 5.8 KB while it is connected (task stack 1200, socket 408, its two stream buffers 1000 + 1160,
+//receive buffer 1160, terminal and line buffer), a transfer about 3 KB on top of the file and buffer the command
+//already holds (socket 408, send buffer 2 * 1160 or receive buffer 1000)
+#define FTP_CLIENT_MIN_FREE_HEAP 8000
+#define FTP_TRANSFER_MIN_FREE_HEAP 5000
 
 typedef enum{
     FTP_DISCONNECTED = 0,

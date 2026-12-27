@@ -25,13 +25,6 @@
 #define FTP_BIND_ATTEMPTS 5
 //how often we try to open the data connection
 #define FTP_CONNECT_ATTEMPTS 2
-//Free heap below which FTP refuses new work. Running out of heap stops the whole board (vApplicationMallocFailedHook),
-//and the IP stack takes the buffer of every packet from the same heap, so FTP leaves a reserve instead of trying.
-//A client costs about 5.8 KB while it is connected (task stack 1200, socket 408, its two stream buffers 1000 + 1160,
-//receive buffer 1160, terminal and line buffer), a transfer about 3 KB on top of the file and buffer the command
-//already holds (socket 408, send buffer 2 * 1160 or receive buffer 1000)
-#define FTP_CLIENT_MIN_FREE_HEAP 8000
-#define FTP_TRANSFER_MIN_FREE_HEAP 5000
 
 //buffer for the replies on the control connection: the longest one is PWD with the longest path FatFs handles
 #define FTP_PRINT_BUFFER_SIZE (FF_MAX_LFN + 1 + 32)

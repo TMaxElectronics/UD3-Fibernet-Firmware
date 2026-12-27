@@ -348,6 +348,81 @@ static void FTP_printOpenError(TERMINAL_HANDLE * handle, FRESULT res){
     }
 }
 
+//CRC-32 as zlib and Ethernet calculate it (polynomial 0xEDB88320, start and final XOR 0xFFFFFFFF), four bits at a
+//time with a table of 16 entries. Start with crc = 0 and pass the result on for the next block
+static uint32_t FTP_crc32(uint32_t crc, const uint8_t * data, size_t length){
+    static const uint32_t table[16] = {
+        0x00000000, 0x1DB71064, 0x3B6E20C8, 0x26D930AC, 0x76DC4190, 0x6B6B51F4, 0x4DB26158, 0x5005713C,
+        0xEDB88320, 0xF00F9344, 0xD6D6A3E8, 0xCB61B38C, 0x9B64C2B0, 0x86D3D2D4, 0xA00AE278, 0xBDBDF21C
+    };
+    crc = ~crc;
+    while(length--){
+        crc ^= *data++;
+        crc = table[crc & 0x0f] ^ (crc >> 4);
+        crc = table[crc & 0x0f] ^ (crc >> 4);
+    }
+    return ~crc;
+}
+
+//bytes read from the card at a time for XCRC: whole sectors, which FatFs reads straight into the buffer
+#define FTP_CRC_BUFFER_SIZE 1024
+
+/*
+ * FTP XCRC <file>
+ * The CRC-32 of a file on the card, so that a client can check an upload without reading the file back:
+ * "250 <CRC, 8 hex digits> <size in bytes>". Not standardised, format in docs/ftp-xcrc.md
+ */
+static uint8_t FTP_XCRC(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
+    if(argCount == 0){
+        ttprintf("504 Missing file name\r\n");
+        return TERM_CMD_EXIT_SUCCESS;
+    }
+
+    FTP_ClientHandle_t * client = (FTP_ClientHandle_t *) handle->port;
+
+    //the path may contain spaces and is relative to the working directory
+    char * filePath = FTP_resolvePath(client, argCount, args);
+
+    FRESULT res = FR_OK;
+    FIL* file = FS_open(filePath, FA_READ, &res);
+    vPortFree(filePath);
+    if(!file){
+        if(res == FR_DISK_ERR || res == FR_NOT_READY || res == FR_NOT_ENABLED){
+            ttprintf("451 Read error: %s (%d)\r\n", FS_errorText(res), res);
+        }else{
+            FTP_printOpenError(handle, res);
+        }
+        return TERM_CMD_EXIT_SUCCESS;
+    }
+
+    uint8_t * buffer = (xPortGetFreeHeapSize() < FTP_TRANSFER_MIN_FREE_HEAP) ? NULL : pvPortMalloc(FTP_CRC_BUFFER_SIZE);
+    if(buffer == NULL){
+        f_close(file);
+        ttprintf("451 Out of memory\r\n");
+        return TERM_CMD_EXIT_SUCCESS;
+    }
+
+    uint32_t crc = 0;
+    uint32_t size = 0;
+    UINT numRead;
+    while(1){
+        res = f_read(file, buffer, FTP_CRC_BUFFER_SIZE, &numRead);
+        if(res != FR_OK || numRead == 0) break;
+        crc = FTP_crc32(crc, buffer, numRead);
+        size += numRead;
+    }
+
+    f_close(file);
+    vPortFree(buffer);
+
+    if(res != FR_OK){
+        ttprintf("451 Read error: %s (%d)\r\n", FS_errorText(res), res);
+    }else{
+        ttprintf("250 %08X %u\r\n", crc, size);
+    }
+    return TERM_CMD_EXIT_SUCCESS;
+}
+
 /*
  * FTP RETR
  * get a file
@@ -703,6 +778,7 @@ void FTP_registerCommands(TermCommandDescriptor * head){
     TERM_addCommand(FTP_CWD,        "CWD",  0, 0, head);
     TERM_addCommand(FTP_CDUP,       "CDUP", 0, 0, head);
     TERM_addCommand(FTP_RETR,       "RETR", 0, 0, head);
+    TERM_addCommand(FTP_XCRC,       "XCRC", 0, 0, head);
     TERM_addCommand(FTP_MKD,        "MKD",  0, 0, head);
     TERM_addCommand(FTP_RMD,        "RMD",  0, 0, head);
     TERM_addCommand(FTP_STOR,       "STOR", 0, 0, head);

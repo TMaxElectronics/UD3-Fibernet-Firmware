@@ -190,6 +190,48 @@ static int flash(void){
 }
 
 //--------------------------------------------------------------------------------------------------------- whole flashes
+static struct{ BOOT_PHASE phase; uint32_t done, total; } reports[16];
+static unsigned reportCount;
+static void *reportContext;
+static void report(BOOT_PHASE phase, uint32_t done, uint32_t total, void * context){
+    reportContext = context;
+    if(reportCount < 16){ reports[reportCount].phase = phase; reports[reportCount].done = done; reports[reportCount].total = total; }
+    reportCount++;
+}
+
+TEST(flash_reports_its_progress){
+    imageStart("\r\n");
+    for(unsigned row = 20; row < 24; row++) imageRow(0, row, 288, "\r\n");
+    fs_addText("/fw.cyacd", image);
+    setup();
+    uint32_t size = strlen(image);
+    uint16_t result = 0xffff;
+    reportCount = 0;
+    CHECK_EQ(BOOT_flashUD3WithProgress("/fw.cyacd", &result, report, &result), BOOT_RESULT_DONE);
+    CHECK_EQ(result, CYRET_SUCCESS);
+    //entering the bootloader, the first row is about to be written, all rows are through
+    CHECK(reportCount >= 3 && reportCount <= 16);
+    CHECK(reportContext == &result);
+    CHECK_EQ(reports[0].phase, BOOT_PHASE_ENTER);
+    CHECK_EQ(reports[1].phase, BOOT_PHASE_WRITE);
+    CHECK(reports[1].done > 0 && reports[1].done < size / 4);       //the header line is read
+    CHECK_EQ(reports[1].total, size);
+    CHECK_EQ(reports[reportCount - 1].done, size);
+    CHECK_EQ(reports[reportCount - 1].total, size);
+    for(unsigned i = 2; i < reportCount; i++) CHECK(reports[i].done >= reports[i - 1].done);
+}
+
+//a flash that fails doesn't report that it is through
+TEST(failed_flash_does_not_report_the_end){
+    fs_addText("/fw.cyacd", "this is no image\r\n");
+    setup();
+    uint16_t result = 0;
+    reportCount = 0;
+    CHECK_EQ(BOOT_flashUD3WithProgress("/fw.cyacd", &result, report, NULL), BOOT_RESULT_DONE);
+    CHECK(result != CYRET_SUCCESS);
+    for(unsigned i = 0; i < reportCount && i < 16; i++) CHECK(reports[i].total == 0 || reports[i].done < reports[i].total);
+}
+
 TEST(flash_writes_every_row){
     imageStart("\r\n");
     imageRow(0, 20, 288, "\r\n");

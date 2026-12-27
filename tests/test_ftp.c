@@ -25,9 +25,14 @@ void COMMS_eventHook(Event_t event){ events[eventCount++] = event; }
 static char flashedPath[300];
 static unsigned flashCount;
 static BOOT_RESULT flashResult;
-BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * result){
+//what the flash reports while it runs: {phase, done, total}, ended by total 0xffffffff
+static const uint32_t (*flashReports)[3];
+BOOT_RESULT BOOT_flashUD3WithProgress(const char * path, uint16_t * result, BOOT_ProgressCallback progress, void * context){
     strcpy(flashedPath, path);
     flashCount++;
+    for(unsigned i = 0; flashReports != NULL && flashReports[i][2] != 0xffffffff; i++){
+        progress((BOOT_PHASE) flashReports[i][0], flashReports[i][1], flashReports[i][2], context);
+    }
     return flashResult;
 }
 
@@ -472,6 +477,16 @@ static const char * flashReply(BOOT_RESULT result){
     flashResult = result;
     return session("FLASH x\r\n") + strlen(WELCOME);
 }
+//progress goes out as lines of a multi-line reply that ends with the reply of the command
+TEST(flash_reports_progress_before_its_reply){
+    static const uint32_t reports[][3] = {{BOOT_PHASE_ENTER, 0, 0}, {BOOT_PHASE_WRITE, 0, 307334}, {BOOT_PHASE_WRITE, 153667, 307334},
+                                          {BOOT_PHASE_WRITE, 307334, 307334}, {0, 0, 0xffffffff}};
+    flashReports = reports;
+    CHECK_STR(flashReply(BOOT_RESULT_DONE), "211-PROGRESS enter 0 0\r\n211-PROGRESS write 0 307334\r\n211-PROGRESS write 153667 307334\r\n"
+            "211-PROGRESS write 307334 307334\r\n211 Finished\r\n");
+    flashReports = NULL;
+}
+
 TEST(flash_without_argument){ CHECK_STR(session("FLASH\r\n"), WELCOME "504 Missing file name\r\n"); CHECK_EQ(flashCount, 0); }
 TEST(flash_no_file){ CHECK_STR(flashReply(BOOT_RESULT_NO_FILE), "550 File not found\r\n"); }
 TEST(flash_no_log){ CHECK_STR(flashReply(BOOT_RESULT_NO_LOG), "550 Can't create the log file\r\n"); }

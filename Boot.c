@@ -63,7 +63,7 @@ static uint32_t BOOT_stripLineEnd(char * line){
  * result, see the log; *flashResult gets the CYRET code if it isn't NULL), or why it couldn't be started
  * (BOOT_RESULT_BUSY: a flash started by another task is still running).
  */
-static BOOT_RESULT BOOT_runFlash(const char * path, uint16_t * flashResult);
+static BOOT_RESULT BOOT_runFlash(const char * path, uint16_t * flashResult, BOOT_ProgressCallback progress, void * context);
 
 //set while a flash runs: the serial link, the Cypress host's state and the log file exist only once
 static volatile unsigned BOOT_flashRunning = 0;
@@ -71,6 +71,10 @@ static volatile unsigned BOOT_flashRunning = 0;
 static volatile unsigned BOOT_probeRunning = 0;
 
 BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult){
+    return BOOT_flashUD3WithProgress(path, flashResult, NULL, NULL);
+}
+
+BOOT_RESULT BOOT_flashUD3WithProgress(const char * path, uint16_t * flashResult, BOOT_ProgressCallback progress, void * context){
     //only one flash at a time
     taskENTER_CRITICAL();
     unsigned busy = BOOT_flashRunning;
@@ -81,7 +85,7 @@ BOOT_RESULT BOOT_flashUD3(const char * path, uint16_t * flashResult){
     //a probe that is asking for the bootloader right now is through after UD3_PROBE_WAIT_MS; no new one starts
     while(BOOT_probeRunning) vTaskDelay(1);
     
-    BOOT_RESULT result = BOOT_runFlash(path, flashResult);
+    BOOT_RESULT result = BOOT_runFlash(path, flashResult, progress, context);
     
     BOOT_flashRunning = 0;
     return result;
@@ -142,7 +146,7 @@ int BOOT_probeBootloader(void){
     return answered;
 }
 
-static BOOT_RESULT BOOT_runFlash(const char * path, uint16_t * flashResult){
+static BOOT_RESULT BOOT_runFlash(const char * path, uint16_t * flashResult, BOOT_ProgressCallback progress, void * context){
     FIL* fp = f_open(path, FA_READ);
     if(!fp) return BOOT_RESULT_NO_FILE;
     
@@ -190,6 +194,8 @@ static BOOT_RESULT BOOT_runFlash(const char * path, uint16_t * flashResult){
 	comm1.MaxTransferSize =255;
     
     if(err==CYRET_SUCCESS){
+        if(progress != NULL) progress(BOOT_PHASE_ENTER, 0, 0, context);
+        
         //A UD3 that is silent (it never answered, or it is lost) may sit in its bootloader already: no firmware
         //that works, or an earlier flash that failed. Ask the bootloader; a UD3 that is fine is not asked
         UD3State_t state = UD3_getState();
@@ -210,6 +216,11 @@ static BOOT_RESULT BOOT_runFlash(const char * path, uint16_t * flashResult){
         f_printf(log, "Opened CYACD, found silicon ID: %u, silicon rev: %u\r\n", siliconID, siliconRev);
         err = CyBtldr_StartBootloadOperation(&comm1 ,siliconID, siliconRev ,&blVer);
         f_printf(log, "Opened connection res: %u blVer: %u\r\n", err, blVer);
+        
+        //progress is counted in bytes of the image file: the rows are of about the same length
+        uint32_t imageSize = f_size(fp);
+        TickType_t lastReport = xTaskGetTickCount();
+        if(progress != NULL && err == CYRET_SUCCESS) progress(BOOT_PHASE_WRITE, f_tell(fp), imageSize, context);
 		while((err == CYRET_SUCCESS)&& ( f_gets(buffer, BUFFER_SIZE, fp) !=  0 ))
 		{
             /* Get the string length for the line and strip the line ending (CR LF or LF) */
@@ -234,7 +245,14 @@ static BOOT_RESULT BOOT_runFlash(const char * path, uint16_t * flashResult){
 					err = CyBtldr_VerifyRow(arrayId, rowNum, checksum2);
 				}
             }
+            
+            if(progress != NULL && err == CYRET_SUCCESS && (xTaskGetTickCount() - lastReport) >= pdMS_TO_TICKS(BOOT_PROGRESS_INTERVAL_MS)){
+                lastReport = xTaskGetTickCount();
+                //(the end of the file is reported after the loop)
+                if(f_tell(fp) < imageSize) progress(BOOT_PHASE_WRITE, f_tell(fp), imageSize, context);
+            }
 		}
+		if(progress != NULL && err == CYRET_SUCCESS) progress(BOOT_PHASE_WRITE, imageSize, imageSize, context);
 		/* End Bootloader Operation */
 		CyBtldr_EndBootloadOperation();
         

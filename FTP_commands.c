@@ -405,6 +405,13 @@ static uint8_t FTP_RETR(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
     return TERM_CMD_EXIT_SUCCESS;
 }
 
+//Progress of FLASH on the control connection: lines of a multi-line reply ("211-..."), which end with the
+//"211 Finished" of the command. Clients that don't know them skip them (docs/ftp-flash-progress.md)
+static void FTP_flashProgress(BOOT_PHASE phase, uint32_t done, uint32_t total, void * context){
+    TERMINAL_HANDLE * handle = (TERMINAL_HANDLE *) context;
+    ttprintf("211-PROGRESS %s %u %u\r\n", (phase == BOOT_PHASE_ENTER) ? "enter" : "write", done, total);
+}
+
 static uint8_t FTP_FLASH(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     if(argCount == 0){
         ttprintf("504 Missing file name\r\n");
@@ -417,7 +424,7 @@ static uint8_t FTP_FLASH(TERMINAL_HANDLE * handle, uint8_t argCount, char ** arg
     char * filePath = FTP_resolvePath(client, argCount, args);
 
     //the result of the flash itself is written to /UD3_flash.log
-    BOOT_RESULT res = BOOT_flashUD3(filePath, NULL);
+    BOOT_RESULT res = BOOT_flashUD3WithProgress(filePath, NULL, FTP_flashProgress, handle);
     vPortFree(filePath);
 
     switch(res){

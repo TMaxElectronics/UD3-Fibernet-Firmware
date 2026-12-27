@@ -25,6 +25,13 @@
 #define FTP_BIND_ATTEMPTS 5
 //how often we try to open the data connection
 #define FTP_CONNECT_ATTEMPTS 2
+//Free heap below which FTP refuses new work. Running out of heap stops the whole board (vApplicationMallocFailedHook),
+//and the IP stack takes the buffer of every packet from the same heap, so FTP leaves a reserve instead of trying.
+//A client costs about 5.8 KB while it is connected (task stack 1200, socket 408, its two stream buffers 1000 + 1160,
+//receive buffer 1160, terminal and line buffer), a transfer about 3 KB on top of the file and buffer the command
+//already holds (socket 408, send buffer 2 * 1160 or receive buffer 1000)
+#define FTP_CLIENT_MIN_FREE_HEAP 8000
+#define FTP_TRANSFER_MIN_FREE_HEAP 5000
 
 //buffer for the replies on the control connection: the longest one is PWD with the longest path FatFs handles
 #define FTP_PRINT_BUFFER_SIZE (FF_MAX_LFN + 1 + 32)
@@ -71,6 +78,12 @@ void FTP_task(void * params){
 
         //accept returns NULL on a timeout
         if(xConnectedSocket == NULL || xConnectedSocket == FREERTOS_INVALID_SOCKET) continue;
+
+        //no room for another client: it sees the connection closed, the ones we have go on
+        if(xPortGetFreeHeapSize() < FTP_CLIENT_MIN_FREE_HEAP){
+            FreeRTOS_closesocket(xConnectedSocket);
+            continue;
+        }
 
         //initialise the client handle
         FTP_ClientHandle_t * newClient = pvPortMalloc(sizeof(FTP_ClientHandle_t));
@@ -295,6 +308,9 @@ unsigned FTP_sendAll(Socket_t socket, const uint8_t * data, size_t length){
 //opens the data socket to the client, with the parameters specified in the PORT command
 unsigned FTP_openTranferSocket(FTP_ClientHandle_t * client){
     if(client->clientTX != 0) return pdFALSE; //socket is already open
+
+    //no room for the socket's buffers: the command answers with its error, the control connection stays
+    if(xPortGetFreeHeapSize() < FTP_TRANSFER_MIN_FREE_HEAP) return pdFALSE;
 
     uint8_t attempt = 0;
     for(;attempt < FTP_CONNECT_ATTEMPTS; attempt++){

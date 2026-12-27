@@ -183,6 +183,29 @@ TEST(no_memory_for_the_client_closes_the_connection){
     CHECK(!task_exists("FTP Client"));
 }
 
+TEST(little_free_heap_refuses_the_client){
+    startServer();
+    control = net_newSocket();
+    net_accept(control);
+    heap_setFree(7999);
+    acceptClients();
+    heap_setFree(0);
+    CHECK(control->closed);
+    CHECK_EQ(heap_blocks(), baseBlocks);
+    CHECK(!task_exists("FTP Client"));
+}
+
+TEST(enough_free_heap_takes_the_client){
+    startServer();
+    control = net_newSocket();
+    net_accept(control);
+    heap_setFree(8000);
+    acceptClients();
+    heap_setFree(0);
+    CHECK(!control->closed);
+    CHECK(task_exists("FTP Client"));
+}
+
 TEST(no_memory_for_the_buffers_closes_the_connection){
     startServer();
     control = net_newSocket();
@@ -420,6 +443,43 @@ TEST(data_connection_refused){
         "150 Ready to receive data\r\n550 couldn't open data socket\r\n");
     CHECK_EQ(net_createdCount(), listening + 3 * 2);            //two attempts each
     CHECK_EQ(net_openCount(), listening);
+}
+
+//the reported free heap from the first PORT reply on
+static size_t heapAfterPort;
+static void lowHeapAfterPort(Socket_t socket, const char * data, size_t length){
+    if(socket == control && strncmp(data, "200 PORT", 8) == 0) heap_setFree(heapAfterPort);
+}
+
+TEST(little_free_heap_refuses_the_transfer){
+    fs_addText("/f", "x");
+    startServer();
+    control = net_newSocket();
+    net_receiveText(control, PORT "RETR f\r\nLIST\r\nSTOR g\r\nPWD\r\n");
+    net_accept(control);
+    acceptClients();
+    heapAfterPort = 4999;
+    net_onSend = lowHeapAfterPort;
+    task_run("FTP Client");
+    heap_setFree(0);
+    CHECK_STR(control->tx, WELCOME PORT_OK "550 couldn't open data socket\r\n550 couldn't open data socket\r\n"
+        "150 Ready to receive data\r\n550 couldn't open data socket\r\n257 \"/\"\r\n");
+    CHECK_EQ(net_createdCount(), listening);                    //no data socket was tried
+    CHECK_EQ(fs_openFiles(), 0);
+}
+
+TEST(enough_free_heap_runs_the_transfer){
+    fs_addText("/f", "x");
+    startServer();
+    control = net_newSocket();
+    net_receiveText(control, PORT "RETR f\r\n");
+    net_accept(control);
+    acceptClients();
+    heapAfterPort = 5000;
+    net_onSend = lowHeapAfterPort;
+    task_run("FTP Client");
+    heap_setFree(0);
+    CHECK_STR(dataSocket1()->tx, "x");
 }
 
 TEST(data_port_still_in_use_is_retried){

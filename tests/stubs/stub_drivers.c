@@ -85,6 +85,8 @@ unsigned led_ethPackets = 0, led_minPackets = 0;
 int led_waitingForID = -1;
 
 unsigned ETH_CheckLinkUp(){ return eth_linkUp; }
+EthStats_t eth_stats;
+const EthStats_t * ETH_getStats(void){ return &eth_stats; }
 void LED_init(){}
 void LED_ethPacketReceivedHook(){ led_ethPackets++; }
 void LED_minPacketReceivedHook(){ led_minPackets++; }

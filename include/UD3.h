@@ -5,6 +5,7 @@
 #define UD3_INC
 
 #include <stdint.h>
+#include "FreeRTOS.h"
 
 //the event that asks the UD3 for its ID, and the first byte of its answer
 #define EVENT_GET_INFO      1
@@ -19,6 +20,8 @@ typedef struct {
 
 //1 once the UD3 has answered the ID request
 unsigned UD3_isReady(void);
+//ticks from lastFrame to now; 0 if lastFrame is the newer one (see UD3.c)
+TickType_t UD3_ticksSince(TickType_t now, TickType_t lastFrame);
 
 //What we know about the UD3 right now (reported in the discovery reply as UD3State=...)
 typedef enum{

@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "SerialLink.h"
+#include "LAN9250.h"
 
 //---- UART: the data queued with SERIAL_queBuffer(), one entry per call. Buffers to be freed are freed right away
 typedef struct{ size_t length; unsigned freeAfterSend; uint8_t data[600]; } UartBuffer;
@@ -29,6 +30,7 @@ extern void (*uart_onText)(const char * text, uint32_t length);    //called with
 
 //---- LAN9250 and LEDs
 extern unsigned eth_linkUp;
+extern EthStats_t eth_stats;                                        //what ETH_getStats() returns
 extern unsigned led_ethPackets, led_minPackets;
 extern int led_waitingForID;
 

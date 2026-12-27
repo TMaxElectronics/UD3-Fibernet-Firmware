@@ -737,8 +737,59 @@ TEST(linkstat_shows_the_counters){
     CHECK_CONTAINS(uart_text, "MIN from PC:  frames 1, end byte errors 0,");
     CHECK_CONTAINS(uart_text, "UART receive: bytes 1234, overruns 2, framing errors 3, DMA errors 4, most bytes waiting 77, DMA priority 3\r\n");
     CHECK_CONTAINS(uart_text, "UART send:    buffers 50, timeouts 5, dropped (queue full) 6, dropped (no memory) 7\r\n");
-    CHECK_CONTAINS(uart_text, "refused by the IP stack 1\r\n");
+    CHECK_CONTAINS(uart_text, "refused by the IP stack 1, dropped (no client yet) 0, dropped (no link) 0\r\n");
     CHECK_CONTAINS(uart_text, "Heap:         free ");
+}
+
+//After a connect that got no answer the counters say how far the PC's frames came and where the UD3's frames went
+TEST(linkstat_shows_what_happened_to_the_datagrams){
+    MinFrame fromCoil = minFrame_transport(20, 5, "abc", 3), plain = minFrame_plain(MIN_ID_DEBUG, "x", 1);
+    setup();
+    memset(&eth_stats, 0, sizeof(eth_stats));
+    eth_stats.rxFrames = 11; eth_stats.rxErrorFrames = 12; eth_stats.rxNoBuffer = 13; eth_stats.rxNotForUs = 14;
+    eth_stats.rxQueueFull = 15; eth_stats.txFrames = 16; eth_stats.txFailed = 17;
+    UdpDiag_t before, after;
+    UDP_getDiag(&before);
+    uint32_t datagramsBefore = ConnectionStats.rxPacketsTotal;
+    
+    //nobody has sent a MIN frame yet: the UD3's frame has nowhere to go
+    CHECK_EQ(before.haveClient, 0);
+    fromUD3(&fromCoil);
+    command("linkstat");
+    CHECK_CONTAINS(uart_text, "UDP client:   none yet port 0, changes ");
+    CHECK_CONTAINS(uart_text, "Ethernet:     received 11, damaged 12, no buffer 13, not for us 14, IP queue full 15, sent 16, not sent 17\r\n");
+    
+    //something that is no MIN frame doesn't make its sender the client; a MIN frame does, once per address and port
+    datagram("hello", 5);
+    datagram(plain.data, plain.length);
+    datagram(plain.data, plain.length);
+    runDataHandler();
+    eth_linkUp = 0;
+    fromUD3(&fromCoil);
+    eth_linkUp = 1;
+    UDP_getDiag(&after);
+    CHECK_EQ(after.txNoClient - before.txNoClient, 1);
+    CHECK_EQ(after.txNoLink - before.txNoLink, 1);
+    CHECK_EQ(after.rxNotMin - before.rxNotMin, 1);
+    CHECK_EQ(after.clientChanges - before.clientChanges, 1);
+    CHECK_EQ(after.haveClient, 1);
+    CHECK_EQ(ConnectionStats.rxPacketsTotal - datagramsBefore, 3);
+    
+    uart_clearText();
+    command("linkstat");
+    CHECK_CONTAINS(uart_text, "UDP receive:  datagrams ");
+    CHECK_CONTAINS(uart_text, ", FIND questions ");
+    CHECK(strstr(uart_text, "UDP client:   none yet") == NULL);
+    CHECK_CONTAINS(uart_text, " port ");
+}
+
+//the time since the UD3's last frame: a frame that arrived after the clock was read is "just now"
+TEST(a_frame_newer_than_the_monitors_clock_is_not_silence){
+    CHECK_EQ(UD3_ticksSince(5000, 3000), 2000);
+    CHECK_EQ(UD3_ticksSince(5000, 5000), 0);
+    CHECK_EQ(UD3_ticksSince(5000, 5001), 0);
+    //the tick counter wrapping around is still an age
+    CHECK_EQ(UD3_ticksSince(10, 0xfffffff0u), 26);
 }
 
 TEST(linkstat_sets_the_receive_priority){

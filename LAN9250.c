@@ -57,6 +57,11 @@ static uint16_t ETH_getTXStatusCount();
 static void ETH_dumpTX();
 static unsigned ETH_waitForTXSpace(uint16_t length);
 static uint16_t packetCount = 0;
+static EthStats_t ETH_stats;
+
+const EthStats_t * ETH_getStats(void){
+    return &ETH_stats;
+}
 static SPIHandle_t * ETH_spi;
 
 void ETH_init(){
@@ -212,13 +217,16 @@ static void ETH_run( void *pvParameters ){
                             //the stack didn't like what we gave it, so we need to free stuff
                             vReleaseNetworkBufferAndDescriptor(currFrame);
                             iptraceETHERNET_RX_EVENT_LOST();
+                            ETH_stats.rxQueueFull++;
                         }else{
+                            ETH_stats.rxFrames++;
                             //the stack was happy, continue
                             iptraceNETWORK_INTERFACE_RECEIVE();
                         }
                     }else{
                         //the frame is not for us, so we release the buffer
                         vReleaseNetworkBufferAndDescriptor(currFrame);
+                        ETH_stats.rxNotForUs++;
                     }
                 }
                 intClear |= LAN9250_INTERRUPT_RX_STATUS_LEVEL;
@@ -280,6 +288,7 @@ static NetworkBufferDescriptor_t * ETH_readFrame(){
     
     //frames with errors (CRC, too long, runt, ...) are dropped. Their data is still in the FIFO though
     if(s.status.errorStatus || s.status.packetSize == 0){
+        ETH_stats.rxErrorFrames++;
         ETH_discardRXData(s.status.packetSize);
         return NULL;
     }
@@ -288,6 +297,7 @@ static NetworkBufferDescriptor_t * ETH_readFrame(){
     NetworkBufferDescriptor_t * ret = pxGetNetworkBufferWithDescriptor(s.status.packetSize, 0);
     if(ret == NULL){ 
         //we have to read the data anyway, otherwise the next status word wouldn't match the data in the FIFO
+        ETH_stats.rxNoBuffer++;
         ETH_discardRXData(s.status.packetSize);
         COMMS_pushAlarm(ALARM_PRIO_CRITICAL, "LAN9250 rx buffer failed", ALARM_NO_VALUE);
         SERIAL_printDebug("RX buffer allocation failed!\r\n");
@@ -353,6 +363,7 @@ BaseType_t ETH_writePacket(uint8_t * data, uint16_t length){
     
     if(!xSemaphoreTake(ETH_commsSem, 1000)){ 
         //SPI comms never became available
+        ETH_stats.txFailed++;
         COMMS_pushAlarm(ALARM_PRIO_CRITICAL, "LAN9250 couldn't get semaphore for tx", ALARM_NO_VALUE);
         return pdFALSE;
     }
@@ -360,6 +371,7 @@ BaseType_t ETH_writePacket(uint8_t * data, uint16_t length){
     //return if no space is available
     if(!ETH_waitForTXSpace(length)){
         xSemaphoreGive(ETH_commsSem);
+        ETH_stats.txFailed++;
         COMMS_pushAlarm(ALARM_PRIO_CRITICAL, "LAN9250 never got tx fifo space", ALARM_NO_VALUE);
         return pdFALSE;
     }
@@ -390,6 +402,7 @@ BaseType_t ETH_writePacket(uint8_t * data, uint16_t length){
 
     BOARD_ETH_CS = 1;
     xSemaphoreGive(ETH_commsSem);
+    ETH_stats.txFrames++;
     
     return pdTRUE;
 }

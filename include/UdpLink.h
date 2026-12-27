@@ -48,6 +48,21 @@ const ConnStats_t * UDP_getStats(void);
 //datagrams sent to the client since the start, and how many of them the IP stack refused (for "linkstat")
 void UDP_getSendCounts(uint32_t * sent, uint32_t * failed);
 
+//What happened to the datagrams since the start, and who the client is (for "linkstat"). After a failed connect this
+//tells whether the PC's frames arrived here at all, and where the UD3's frames went
+typedef struct{
+    uint32_t rxNotMin;      //datagrams on the data port that are no MIN frame
+    uint32_t rxDroppedRaw;  //transport frames dropped because the UART carried the UD3's bootloader protocol
+    uint32_t findAnswers;   //discovery replies handed to the IP stack
+    uint32_t clientChanges; //the first client, and every other address or port after it
+    uint32_t txNoClient;    //frames for the PC dropped because no host has sent us a MIN frame yet
+    uint32_t txNoLink;      //frames for the PC dropped because the ethernet link was down
+    unsigned haveClient;
+    uint32_t clientAddress; //as FreeRTOS_inet_ntoa takes it
+    uint16_t clientPort;
+} UdpDiag_t;
+void UDP_getDiag(UdpDiag_t * dst);
+
 //Is a datagram a MIN transport frame (returns its payload length), another MIN frame (MIN_NON_TRANSPORT_FRAME) or
 //something else (MIN_FRAME_INVALID)? Only looks at the header: one datagram has to be exactly one frame
 uint16_t UDP_classifyFrame(uint8_t * data, int32_t length);

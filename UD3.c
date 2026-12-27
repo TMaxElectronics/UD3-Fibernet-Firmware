@@ -70,6 +70,14 @@ unsigned UD3_handleMonitorFrame(uint8_t min_id, uint8_t * min_payload, uint16_t 
     return 1;
 }
 
+//Ticks since the last frame of the UD3. The receive task (higher priority) may write a newer time between our reading
+//of the clock and of its time: that is "just now", not the 49 days the subtraction alone would make of it (which
+//counted as silence and sent a bootloader probe into the running link)
+TickType_t UD3_ticksSince(TickType_t now, TickType_t lastFrame){
+    TickType_t age = now - lastFrame;
+    return ((int32_t) age < 0) ? 0 : age;
+}
+
 static void UD3_requestId(void){
     UD3_pingPending = 1;
     min_send_frame(COMMS_UART, MIN_ID_EVENT, (uint8_t *) "\x01", 1);
@@ -108,7 +116,8 @@ void UD3_monitorTask(void * params){
                 lastProbe = now;
             }
             
-            unsigned silent = (now - UD3_lastFrameTick) >= pdMS_TO_TICKS(UD3_LOST_TIMEOUT_MS);
+            TickType_t sinceFrame = UD3_ticksSince(now, UD3_lastFrameTick);
+            unsigned silent = sinceFrame >= pdMS_TO_TICKS(UD3_LOST_TIMEOUT_MS);
             if(silent) UD3_silent = 1;
             
             //the error LED blinks while the UD3 is not there
@@ -123,7 +132,7 @@ void UD3_monitorTask(void * params){
                 int answered = BOOT_probeBootloader();
                 //(a frame that arrived meanwhile wins: UD3_frameReceived clears the flag again on the next one)
                 if(answered >= 0) UD3_bootloaderSeen = answered;
-            }else if(!deviceReady || (now - UD3_lastFrameTick) >= pdMS_TO_TICKS(UD3_PING_AFTER_MS)){
+            }else if(!deviceReady || sinceFrame >= pdMS_TO_TICKS(UD3_PING_AFTER_MS)){
                 UD3_requestId();
             }
         }

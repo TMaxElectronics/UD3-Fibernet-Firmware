@@ -319,6 +319,12 @@ uint8_t CMD_linkstat(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     const SerialStats_t * serial = SERIAL_getStats();
     uint32_t sent, failed;
     UDP_getSendCounts(&sent, &failed);
+    UdpDiag_t udp;
+    UDP_getDiag(&udp);
+    const ConnStats_t * conn = UDP_getStats();
+    const EthStats_t * eth = ETH_getStats();
+    char client[16] = "none yet";
+    if(udp.haveClient) FreeRTOS_inet_ntoa(udp.clientAddress, client);
     
     COMMS_printRxStats(handle, "MIN from UD3:", &COMMS_UART->rx_stats);
     //(transport frames from the PC are passed on to the UD3 as they are, they don't show here)
@@ -327,7 +333,12 @@ uint8_t CMD_linkstat(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
             serial->rxBytes, serial->rxOverruns, serial->rxFramingErrors, serial->rxDmaErrors, serial->rxMaxPending, SERIAL_getRxDmaPriority());
     ttprintf("UART send:    buffers %u, timeouts %u, dropped (queue full) %u, dropped (no memory) %u\r\n",
             serial->txBuffers, serial->txTimeouts, serial->txQueueFull, serial->txNoMemory);
-    ttprintf("UDP send:     datagrams %u, refused by the IP stack %u\r\n", sent, failed);
+    ttprintf("UDP send:     datagrams %u, refused by the IP stack %u, dropped (no client yet) %u, dropped (no link) %u\r\n", sent, failed, udp.txNoClient, udp.txNoLink);
+    ttprintf("UDP receive:  datagrams %u, not MIN %u, dropped (UD3 in bootloader mode) %u, FIND questions %u, answered %u\r\n",
+            conn->rxPacketsTotal, udp.rxNotMin, udp.rxDroppedRaw, conn->findPacketsTotal, udp.findAnswers);
+    ttprintf("UDP client:   %s port %u, changes %u\r\n", client, udp.haveClient ? udp.clientPort : 0, udp.clientChanges);
+    ttprintf("Ethernet:     received %u, damaged %u, no buffer %u, not for us %u, IP queue full %u, sent %u, not sent %u\r\n",
+            eth->rxFrames, eth->rxErrorFrames, eth->rxNoBuffer, eth->rxNotForUs, eth->rxQueueFull, eth->txFrames, eth->txFailed);
     ttprintf("Heap:         free %u, lowest %u\r\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());
     
     return TERM_CMD_EXIT_SUCCESS;

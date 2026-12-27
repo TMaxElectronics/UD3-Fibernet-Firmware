@@ -35,6 +35,8 @@ static ConnStats_t ConnectionStats;
 //datagrams handed to the IP stack for the client, and how many of them it didn't take (no buffer, no room in its queue)
 static uint32_t UDP_sentDatagrams = 0;
 static uint32_t UDP_failedDatagrams = 0;
+//what happened to the datagrams besides that (UdpDiag_t), for "linkstat"
+static UdpDiag_t UDP_diag;
 
 //shortest MIN frame we can get: 3 header bytes, id, length, 4 byte crc, EOF
 #define MIN_FRAME_MIN_LENGTH 10
@@ -136,9 +138,12 @@ void UDP_dataTask(void * params){
             //whoever sends us MIN frames gets the UD3's frames from now on (anything else doesn't change that)
             if(length != MIN_FRAME_INVALID){
                 taskENTER_CRITICAL();
+                if(!haveClient || lastClient.sin_addr != sender.sin_addr || lastClient.sin_port != sender.sin_port) UDP_diag.clientChanges++;
                 lastClient = sender;
                 haveClient = pdTRUE;
                 taskEXIT_CRITICAL();
+            }else{
+                UDP_diag.rxNotMin++;
             }
             ConnectionStats.rxPacketsTotal++;
             ConnectionStats.rxBytesLast += receivedDataLength;
@@ -158,6 +163,9 @@ void UDP_dataTask(void * params){
                     //we have received an invalid min frame
                     SERIAL_printDebug("Invalid MIN frame received\r\n");
                 }
+            }else{
+                //the UART carries the bootloader protocol of the UD3: the frame is dropped
+                UDP_diag.rxDroppedRaw++;
             }
         }
 	}
@@ -199,7 +207,7 @@ void UDP_discoverTask(void * params){
                     if(length >= FIND_MAX_RESPONSE_SIZE) length = FIND_MAX_RESPONSE_SIZE - 1;
 
                     //answer from the data socket, so the host sees the port it has to talk to
-                    if(length > 0 && dataSocket != NULL) FreeRTOS_sendto(dataSocket, response, length, 0, &discoverClient, dClientLength);
+                    if(length > 0 && dataSocket != NULL && FreeRTOS_sendto(dataSocket, response, length, 0, &discoverClient, dClientLength) > 0) UDP_diag.findAnswers++;
                 }
                 vPortFree(response);
                 vPortFree(IPAdrr);
@@ -223,8 +231,14 @@ unsigned UDP_clientReachable(void){
 //send data to the last client we got a packet from
 void UDP_sendToLastClient(uint8_t * data, uint16_t dataLength){
     //nobody to send it to yet
-    if(!haveClient || dataSocket == NULL) return;
-    if(!ETH_CheckLinkUp()) return;
+    if(!haveClient || dataSocket == NULL){
+        UDP_diag.txNoClient++;
+        return;
+    }
+    if(!ETH_CheckLinkUp()){
+        UDP_diag.txNoLink++;
+        return;
+    }
 
     //the data task may be writing a new client right now
     struct freertos_sockaddr client;
@@ -233,6 +247,15 @@ void UDP_sendToLastClient(uint8_t * data, uint16_t dataLength){
     taskEXIT_CRITICAL();
     UDP_sentDatagrams++;
     if(FreeRTOS_sendto(dataSocket, data, dataLength, 0, &client, clientLength) <= 0) UDP_failedDatagrams++;
+}
+
+void UDP_getDiag(UdpDiag_t * dst){
+    taskENTER_CRITICAL();
+    *dst = UDP_diag;
+    dst->haveClient = haveClient;
+    dst->clientAddress = lastClient.sin_addr;
+    dst->clientPort = FreeRTOS_ntohs(lastClient.sin_port);
+    taskEXIT_CRITICAL();
 }
 
 void UDP_getSendCounts(uint32_t * sent, uint32_t * failed){

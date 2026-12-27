@@ -19,6 +19,8 @@
 
 //timeouts of the data connection (send, receive and connect)
 #define FTP_DATA_TIMEOUT_MS 5000
+//send buffer and send window of a data connection, in segments
+#define FTP_DATA_TX_SEGMENTS 2
 //how often we try to bind the data socket to port 20 (the last data socket might still be being freed)
 #define FTP_BIND_ATTEMPTS 5
 //how often we try to open the data connection
@@ -302,6 +304,17 @@ unsigned FTP_openTranferSocket(FTP_ClientHandle_t * client){
         //the receive timeout is also the connect timeout
         FreeRTOS_setsockopt(socket, 0, FREERTOS_SO_RCVTIMEO, &xDataTimeOut, sizeof(xDataTimeOut));
         FreeRTOS_setsockopt(socket, 0, FREERTOS_SO_SNDTIMEO, &xDataTimeOut, sizeof(xDataTimeOut));
+
+#if ipconfigUSE_TCP_WIN == 1
+        //Two segments on their way at a time: a PC acknowledges every second segment at once, a single one only after
+        //a delay. The receive side stays as it is for all sockets
+        WinProperties_t window;
+        window.lTxBufSize = FTP_DATA_TX_SEGMENTS * ipconfigTCP_MSS;
+        window.lTxWinSize = FTP_DATA_TX_SEGMENTS;
+        window.lRxBufSize = ipconfigTCP_RX_BUFFER_LENGTH;
+        window.lRxWinSize = 1;
+        FreeRTOS_setsockopt(socket, 0, FREERTOS_SO_WIN_PROPERTIES, &window, sizeof(window));
+#endif
 
         //active mode data connections come from port 20. The data socket of the last transfer might still be in the
         //process of being freed, in that case the bind fails for a moment

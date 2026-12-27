@@ -232,8 +232,9 @@ aborted. */
 /* USE_TCP: Use TCP and all its features */
 #define ipconfigUSE_TCP				( 1 )
 
-/* USE_WIN: Let TCP use windowing mechanism. */
-#define ipconfigUSE_TCP_WIN			( 0 )
+/* USE_WIN: Let TCP use windowing mechanism. Without it the stack sends one segment and waits for its acknowledgement,
+which a PC delays when it got only one segment: downloads over FTP ran at about 10 KB/s (docs/ftp-flash-progress.md) */
+#define ipconfigUSE_TCP_WIN			( 1 )
 
 /* The MTU is the maximum number of bytes the payload of a network frame can
 contain.  For normal Ethernet V2 frames the maximum MTU is 1500.  Setting a
@@ -287,7 +288,8 @@ This has to do with the contents of the IP-packets: all 32-bit fields are
 TCP socket will use up to 2 x 6 descriptors, meaning that it can have 2 x 6
 outstanding packets (for Rx and Tx).  When using up to 10 TP sockets
 simultaneously, one could define TCP_WIN_SEG_COUNT as 120. */
-#define ipconfigTCP_WIN_SEG_COUNT		240
+/* Here: one FTP control and one data connection, the data connection with a send window of two segments */
+#define ipconfigTCP_WIN_SEG_COUNT		16
 
 /* Each TCP socket has a circular buffers for Rx and Tx, which have a fixed
 maximum size.  Define the size of Rx buffer for TCP sockets. */

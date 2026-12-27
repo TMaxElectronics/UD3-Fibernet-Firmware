@@ -1,4 +1,4 @@
-# FTP: progress of FLASH
+# FTP: progress of FLASH, and transfer speed
 
 ## FLASH and its progress lines
 
@@ -40,3 +40,14 @@ before this format skips every line that starts with three digits and `-`. Firmw
 New phases may be added later. A client should ignore lines with a phase it doesn't know.
 
 The terminal command `boot <file>` runs the same flash without progress output.
+
+## Transfer speed (RETR, LIST)
+
+The IP stack runs with a TCP send window (`ipconfigUSE_TCP_WIN 1`), and the data connection gets a send buffer and a
+send window of two segments (`FTP_openTranferSocket`). Before, the stack sent one segment and waited for its
+acknowledgement before the next. A PC acknowledges every second segment at once and a single one only after a delay
+(Windows: 40 to 200 ms), so a download ran at about one segment (1160 bytes) per delay: about 10 KB/s. With two
+segments on their way the PC acknowledges at once.
+
+Cost: 16 window segment descriptors on the heap (`ipconfigTCP_WIN_SEG_COUNT`), and 1160 bytes more send buffer
+while a data connection is open.

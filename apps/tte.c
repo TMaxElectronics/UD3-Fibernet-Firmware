@@ -26,6 +26,7 @@
 
 #include "tte.h"
 #include "ff.h"
+#include "FS.h"
 #include "FiberTerm.h"
 #include "string.h"
 #include <setjmp.h>
@@ -562,10 +563,16 @@ void freeAlist();
 
 /*** Terminal section ***/
 
-void die(TERMINAL_HANDLE * handle, const char* s) {
+void editorFreeAll(editor_config * ec);
+
+//Leaves the editor with a message. ec is NULL if the editor's data is not set up yet.
+//(This used to call freeAlist() without its argument, which freed whatever was in the argument register, and it
+//never printed the message)
+void die(editor_config * ec, TERMINAL_HANDLE * handle, const char* s) {
     editorClearScreen(handle);
-    freeAlist();
+    if(ec != NULL) editorFreeAll(ec);
     consoleBufferClose(handle);
+    ttprintf("tte: %s\r\n", s);
     TTE_exit(handle);
 }
 
@@ -596,7 +603,7 @@ int getWindowSize(int* screen_rows, int* screen_cols) {
 
 void editorUpdateWindowSize(editor_config * ec, TERMINAL_HANDLE * handle) {
     if (getWindowSize(&ec->screen_rows, &ec->screen_cols) == -1)
-        die(handle, "Failed to get window size");
+        die(NULL, handle, "Failed to get window size");
     ec->screen_rows -= 2; // Room for the status bar.
 }
 
@@ -1167,24 +1174,27 @@ char* editorRowsToString(editor_config * ec, int* buf_len) {
     return buf;
 }
 
-static int fileExists(const char* file_name) {
-    FILINFO s;
-    return f_stat(file_name, &s) == 0;
-}
-
 void editorOpen(editor_config * ec, TERMINAL_HANDLE * handle, char* file_name) {
     vPortFree(ec->file_name);
     ec->file_name = strdup(file_name);
 
     editorSelectSyntaxHighlight(ec);
 
-    // If the file dosen't exist, create it, otherwise just open it
-    BYTE mode = fileExists(file_name) ? FA_READ : FA_WRITE | FA_CREATE_ALWAYS;
+    // A file that doesn't exist yet is a new one: it is created when it is saved (it used to be created right here,
+    // empty, also when nothing was ever saved). Anything else that keeps us from reading the file ends the editor
+    // with the reason
+    FILINFO * info = pvPortMalloc(sizeof(FILINFO));
+    FRESULT res = (info == NULL) ? FR_NOT_ENOUGH_CORE : f_stat(file_name, info);
+    vPortFree(info);
+    if (res == FR_NO_FILE) return;
     
-    FIL* file = f_open(file_name,mode);
+    FIL* file = (res == FR_OK) ? FS_open(file_name, FA_READ, &res) : NULL;
 
-    if (!file)
-        die(handle, "Failed to open the file");
+    if (!file) {
+        char message[96];
+        snprintf(message, sizeof(message), "can't open \"%.40s\": %s", file_name, FS_errorText(res));
+        die(ec, handle, message);
+    }
 
     char* line = NULL;
     // Unsigned int of at least 16 bit.
@@ -1232,23 +1242,25 @@ void editorSave(editor_config * ec, TERMINAL_HANDLE * handle) {
     // 0644 permissions (the standard ones). O_RDWR stands for reading and
     // writing.
     
-    FIL* out = f_open(ec->file_name,FA_WRITE | FA_CREATE_ALWAYS);
+    FRESULT res = FR_OK;
+    FIL* out = FS_open(ec->file_name, FA_WRITE | FA_CREATE_ALWAYS, &res);
     if (out) {
-        // Writing the file.
-        uint bytes_written=0;
-        f_write(out, buf, len, &bytes_written);
-        if (bytes_written == len) {
-            f_close(out);
+        // Writing the file. It is only on the card once it is closed without an error
+        UINT bytes_written=0;
+        res = f_write(out, buf, len, &bytes_written);
+        FRESULT closeRes = f_close(out);
+        if (res == FR_OK) res = closeRes;
+        if (res == FR_OK && bytes_written == len) {
             vPortFree(buf);
             ec->dirty = 0;
             editorSetStatusMessage(ec, "%d bytes written to disk", len);
             return;
         }
-        f_close(out);
     }
 
     vPortFree(buf);
-    editorSetStatusMessage(ec, "Cant's save file. Error occurred: %s", strerror(errno));
+    // (this used to print strerror(errno), which FatFs doesn't set: "No error")
+    editorSetStatusMessage(ec, "Can't save the file: %s", (res == FR_OK) ? "SD card is full" : FS_errorText(res));
 }
 
 /*** Search section ***/
@@ -2203,18 +2215,19 @@ int handleArgs(editor_config * ec, TERMINAL_HANDLE * handle, int argc, char* arg
             printHelp(handle);
             return -1;
         } else if (strncmp("-v", argv[1], 2) == 0 || strncmp("--version", argv[1], 9) == 0) {
-            printf("tte - version %s\n", TTE_VERSION);
+            ttprintf("tte - version %s\r\n", TTE_VERSION);
             return -1;
         } else if (strncmp("-t", argv[1], 2) == 0 || strncmp("--use-tabs", argv[1], 10) == 0) {
             ec->use_tabs = 1;
             return argc > 2 ? 2 : 0;
         } else if (strncmp("-e", argv[1], 2) == 0 || strncmp("--extension", argv[1], 11) == 0) {
             if (argc > 3) {
-                size_t len = strlen(argv[2]);
-                strncpy(ec->extension, argv[2], len);
+                //(the length used to be that of the argument, not of the buffer)
+                strncpy(ec->extension, argv[2], sizeof(ec->extension) - 1);
+                ec->extension[sizeof(ec->extension) - 1] = '\0';
                 return 4;
             } else {
-                printf("[ERROR] You must specify an extension and a file name\n");
+                ttprintf("[ERROR] You must specify an extension and a file name\r\n");
                 return -1;
             }
         }

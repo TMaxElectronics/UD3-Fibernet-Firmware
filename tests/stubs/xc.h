@@ -8,13 +8,15 @@
 #include <stddef.h>
 
 #define STUB_REGISTERS(R)                                                                                               \
-    R(TRISA) R(TRISB) R(ANSELA) R(ANSELB) R(LATBSET) R(LATASET) R(TRISACLR) R(TRISBCLR) R(CNPUASET) R(ODCASET)          \
+    R(TRISA) R(TRISB) R(ANSELA) R(ANSELB) R(LATBSET) R(LATBCLR) R(LATASET) R(TRISACLR) R(TRISBCLR) R(CNPUASET) R(ODCASET)          \
     R(ODCBSET) R(DMACON) R(DCRCCON) R(T2CON) R(T3CON) R(TMR2) R(TMR3) R(RPA3R) R(RPA4R)
 #define STUB_DECLARE_REGISTER(NAME) extern volatile uint32_t NAME;
 STUB_REGISTERS(STUB_DECLARE_REGISTER)
 
 extern volatile struct{ unsigned RA0 : 1; } PORTAbits;
 
+#define _SPI1STAT_SPIROV_MASK 0x0040
+#define _DCH0INT_CHERIF_MASK 0x0001
 #define _LATA_LATA2_MASK    0x0004
 #define _LATB_LATB2_MASK    0x0004
 #define _LATB_LATB3_MASK    0x0008

@@ -19,5 +19,6 @@ unsigned fs_openFiles(void);                    //files and directories still op
 
 extern size_t fs_freeSpace;                     //bytes that can still be written
 extern FRESULT fs_readResult, fs_writeResult;   //returned by every f_read / f_write if not FR_OK
+extern FRESULT fs_openResult;                   //every f_open fails with this if not FR_OK
 
 #endif

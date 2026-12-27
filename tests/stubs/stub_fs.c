@@ -13,7 +13,7 @@ static OpenFile files[16];
 static unsigned openDirs = 0;
 
 size_t fs_freeSpace = 1u << 30;
-FRESULT fs_readResult = FR_OK, fs_writeResult = FR_OK;
+FRESULT fs_readResult = FR_OK, fs_writeResult = FR_OK, fs_openResult = FR_OK;
 
 //"/a/b" without a trailing slash, "/" is ""
 static void normalise(char * dst, const char * path){
@@ -106,19 +106,24 @@ static OpenFile * fileOf(FIL * fil){
     FAIL("use of a file that isn't open");
 }
 
-FIL * f_open(const TCHAR * path, BYTE mode){
+//as RtosFs with its fixes: NULL and the reason
+#define OPEN_FAILS(RESULT) do{ if(result != NULL) *result = (RESULT); return NULL; }while(0)
+FIL * f_openEx(const TCHAR * path, BYTE mode, FRESULT * result){
+    if(result != NULL) *result = FR_OK;
+    if(fs_openResult != FR_OK) OPEN_FAILS(fs_openResult);
     Node * node = find(path);
-    if(isRoot(path) || !parentExists(path)) return NULL;
-    if(node != NULL && (node->attributes & AM_DIR)) return NULL;
+    if(isRoot(path)) OPEN_FAILS(FR_INVALID_NAME);
+    if(!parentExists(path)) OPEN_FAILS(FR_NO_PATH);
+    if(node != NULL && (node->attributes & AM_DIR)) OPEN_FAILS(FR_NO_FILE);
     if(node == NULL){
-        if(!(mode & (FA_CREATE_ALWAYS | FA_CREATE_NEW | FA_OPEN_ALWAYS))) return NULL;
+        if(!(mode & (FA_CREATE_ALWAYS | FA_CREATE_NEW | FA_OPEN_ALWAYS))) OPEN_FAILS(FR_NO_FILE);
         node = add(path, AM_ARC);
-    }else if(mode & FA_CREATE_NEW) return NULL;
-    else if((mode & FA_WRITE) && (node->attributes & AM_RDO)) return NULL;
+    }else if(mode & FA_CREATE_NEW) OPEN_FAILS(FR_EXIST);
+    else if((mode & FA_WRITE) && (node->attributes & AM_RDO)) OPEN_FAILS(FR_DENIED);
     if(mode & FA_CREATE_ALWAYS){ node->length = 0; node->data[0] = 0; }
 
     FIL * fil = pvPortMalloc(sizeof(FIL));
-    if(fil == NULL) return NULL;
+    if(fil == NULL) OPEN_FAILS(FR_NOT_ENOUGH_CORE);
     memset(fil, 0, sizeof(FIL));
     fil->obj.objsize = node->length;
     for(int i = 0; i < 16; i++){
@@ -128,6 +133,8 @@ FIL * f_open(const TCHAR * path, BYTE mode){
     }
     FAIL("too many open files");
 }
+
+FIL * f_open(const TCHAR * path, BYTE mode){ return f_openEx(path, mode, NULL); }
 
 FRESULT f_close(FIL * fil){ fileOf(fil)->fil = NULL; vPortFree(fil); return FR_OK; }
 

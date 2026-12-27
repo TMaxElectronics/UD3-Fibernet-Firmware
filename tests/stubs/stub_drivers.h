@@ -30,6 +30,9 @@ extern void (*uart_onText)(const char * text, uint32_t length);    //called with
 
 //---- LAN9250 and LEDs
 extern unsigned eth_linkUp;
+#include "FS.h"
+extern SdDiag_t sd_diag;                                            //what the SD card driver's counters are
+extern unsigned sd_hasDiag;                                         //0: a driver without counters
 extern EthStats_t eth_stats;                                        //what ETH_getStats() returns
 extern unsigned led_ethPackets, led_minPackets;
 extern int led_waitingForID;

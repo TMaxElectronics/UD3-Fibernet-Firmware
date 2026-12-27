@@ -271,8 +271,8 @@ TEST(mkd_and_rmd){
     fs_addDir("/full");
     fs_addText("/full/x", "");
     CHECK_STR(session("MKD new dir\r\nMKD new dir\r\nMKD no/dir\r\nRMD full\r\nRMD new dir\r\nRMD new dir\r\nMKD\r\nRMD\r\n"), WELCOME
-        "250 Directory created\r\n550 Directory already exists\r\n550 Can't create the directory (5)\r\n"
-        "550 Directory is not empty\r\n250 Directory removed\r\n550 No such directory (5)\r\n"
+        "250 Directory created\r\n550 Directory already exists\r\n550 Can't create the directory: folder not found (5)\r\n"
+        "550 Directory is not empty\r\n250 Directory removed\r\n550 Can't open the directory: folder not found (5)\r\n"
         "504 Missing directory name\r\n504 Missing directory name\r\n");
     CHECK(fs_exists("/full"));
     CHECK(!fs_exists("/new dir"));
@@ -380,7 +380,7 @@ TEST(retr_errors){
     fs_addDir("/d");
     fs_readResult = FR_DISK_ERR;
     CHECK_STR(session(PORT "RETR\r\nRETR no\r\nRETR d\r\nRETR f\r\n"), WELCOME PORT_OK "504 Missing file name\r\n550 File not found\r\n"
-        "550 File not found\r\n150 Opening data connection\r\n451 Read error (1)\r\n");
+        "550 File not found\r\n150 Opening data connection\r\n451 Read error: SD card does not respond (1)\r\n");
 }
 
 TEST(stor_writes_the_file){
@@ -432,8 +432,30 @@ TEST(stor_card_full){
 TEST(stor_errors){
     setUpload("x", 1);
     fs_writeResult = FR_DISK_ERR;
-    CHECK_STR(session(PORT "STOR\r\nSTOR no/f\r\nSTOR f\r\n"), WELCOME PORT_OK "504 Missing file name\r\n550 Can't create the file\r\n"
-        "150 Ready to receive data\r\n550 Write error (1)\r\n");
+    CHECK_STR(session(PORT "STOR\r\nSTOR no/f\r\nSTOR f\r\n"), WELCOME PORT_OK "504 Missing file name\r\n550 Can't create the file: folder not found (5)\r\n"
+        "150 Ready to receive data\r\n550 Write error: SD card does not respond (1)\r\n");
+}
+
+//-------------------------------------------------------------------------------------------------- readable file errors
+TEST(open_errors_say_why){
+    fs_addText("/f", "x");
+    fs_openResult = FR_DISK_ERR;
+    CHECK_STR(session(PORT "RETR f\r\nSTOR g\r\nDELE f\r\n"), WELCOME PORT_OK "550 Can't open the file: SD card does not respond (1)\r\n"
+        "550 Can't create the file: SD card does not respond (1)\r\n550 Can't open the file: SD card does not respond (1)\r\n");
+}
+
+TEST(error_texts){
+    CHECK_STR(FS_errorText(FR_DISK_ERR), "SD card does not respond");
+    CHECK_STR(FS_errorText(FR_NOT_READY), "no SD card");
+    CHECK_STR(FS_errorText(FR_NOT_ENABLED), "no SD card");
+    CHECK_STR(FS_errorText(FR_NO_FILE), "file not found");
+    CHECK_STR(FS_errorText(FR_WRITE_PROTECTED), "write protected");
+    CHECK_STR(FS_errorText((FRESULT) 99), "file system error");
+    //one line each, short enough for an FTP reply and the editor's status line
+    for(int code = 0; code < 25; code++){
+        CHECK(strlen(FS_errorText((FRESULT) code)) < 48);
+        CHECK(strchr(FS_errorText((FRESULT) code), '\n') == NULL);
+    }
 }
 
 TEST(data_connection_refused){

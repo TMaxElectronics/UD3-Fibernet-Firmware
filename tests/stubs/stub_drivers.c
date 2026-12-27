@@ -87,6 +87,18 @@ int led_waitingForID = -1;
 unsigned ETH_CheckLinkUp(){ return eth_linkUp; }
 EthStats_t eth_stats;
 const EthStats_t * ETH_getStats(void){ return &eth_stats; }
+
+//the SD card driver's side of linkstat. Weak: test_sd.c links the real driver
+#include "diskio.h"
+SdDiag_t sd_diag;
+unsigned sd_hasDiag = 1;
+__attribute__((weak)) DRESULT disk_ioctl(BYTE drive, BYTE control, void * buffer){
+    if(control != SD_DIAG_IOCTL || !sd_hasDiag) return RES_PARERR;
+    *(SdDiag_t *) buffer = sd_diag;
+    return RES_OK;
+}
+__attribute__((weak)) DSTATUS disk_status(BYTE drive){ return sd_diag.notInitialised ? STA_NOINIT : 0; }
+
 void LED_init(){}
 void LED_ethPacketReceivedHook(){ led_ethPackets++; }
 void LED_minPacketReceivedHook(){ led_minPackets++; }

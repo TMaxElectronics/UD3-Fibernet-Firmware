@@ -15,6 +15,59 @@
 //set while the card is in the slot and initialised (written by the FS task only)
 static volatile unsigned FS_cardReady = 0;
 static TaskHandle_t FS_taskHandle = NULL;
+static volatile FsState_t FS_state;
+
+//polls between two tries to initialise a card that the driver gave up (once a second)
+#define FS_REINIT_POLLS (1000 / FS_CARD_POLL_MS)
+
+void FS_getState(FsState_t * state){
+    *state = FS_state;
+    state->ready = FS_cardReady && !FS_state.lost;
+}
+
+const char * FS_errorText(FRESULT result){
+    switch(result){
+        case FR_OK:                     return "no error";
+        case FR_DISK_ERR:               return "SD card does not respond";
+        case FR_INT_ERR:                return "file system is damaged";
+        case FR_NOT_READY:              return "no SD card";
+        case FR_NO_FILE:                return "file not found";
+        case FR_NO_PATH:                return "folder not found";
+        case FR_INVALID_NAME:           return "invalid name";
+        case FR_DENIED:                 return "not allowed, or the card or folder is full";
+        case FR_EXIST:                  return "exists already";
+        case FR_INVALID_OBJECT:         return "SD card was removed or initialised again";
+        case FR_WRITE_PROTECTED:        return "write protected";
+        case FR_NOT_ENABLED:            return "no SD card";
+        case FR_NO_FILESYSTEM:          return "SD card is not FAT formatted";
+        case FR_TIMEOUT:                return "SD card is busy";
+        case FR_LOCKED:                 return "file is in use";
+        case FR_NOT_ENOUGH_CORE:        return "out of memory";
+        case FR_TOO_MANY_OPEN_FILES:    return "too many open files";
+        default:                        return "file system error";
+    }
+}
+
+//RtosFs with its fixes has f_openEx, which returns the result code. Without them f_open returns the code in place of
+//the pointer (1 to 19)
+extern FIL * f_openEx(const TCHAR * path, BYTE mode, FRESULT * result) __attribute__((weak));
+
+FIL * FS_open(const char * path, BYTE mode, FRESULT * result){
+    FRESULT res = FR_OK;
+    FIL * file;
+    if(f_openEx != NULL){
+        file = f_openEx(path, mode, &res);
+    }else{
+        file = f_open(path, mode);
+        if((uintptr_t) file < 0x100){
+            //no code at all: all we know is that it didn't work
+            res = (file == NULL) ? FR_INT_ERR : (FRESULT) (uintptr_t) file;
+            file = NULL;
+        }
+    }
+    if(result != NULL) *result = res;
+    return file;
+}
 
 /*
  * Called by the libraries before they touch the card (RtosFs when it mounts the volume, the SD driver before it
@@ -37,9 +90,11 @@ void FS_task(void * params){
     
     unsigned SDState = 0;
     unsigned SDintialized = 0;
+    unsigned pollsSinceTry = 0;
     
     while(1){
         unsigned currState = BOARD_isCardPresent();
+        FS_state.present = currState;
         if(currState != SDState){
             SDState = currState;
             if(SDState){        //sd card was just connected
@@ -47,6 +102,7 @@ void FS_task(void * params){
             }else{              //sd card was just removed
                 SDintialized = 0;
                 FS_cardReady = 0;
+                FS_state.lost = 0;
                 f_mount(NULL, "", 0);
                 //the driver only initialises a card it believes is not initialised
                 disk_uninitialize(0);
@@ -57,10 +113,25 @@ void FS_task(void * params){
             if(disk_initialize(0) == 0){
                 SDintialized = 1;
                 FS_cardReady = 1;
+                FS_state.mounts++;
                 f_mount(fso, "", 0);
                 f_chdir("/");
                 
                 BL_markBootfileDone();
+            }
+        }else if(SDState && (disk_status(0) & STA_NOINIT)){
+            //The driver gave the card up: a read or write failed, and its own try to initialise the card again failed
+            //too. Before, nothing initialised a card a second time, so it stayed unusable until it was pulled or the
+            //power was switched off. Keep trying; the volume stays mounted, FatFs reads it in again by itself. While
+            //the card is not initialised the driver refuses everything at once, so nobody else is on the SPI bus
+            if(!FS_state.lost){
+                FS_state.lost = 1;
+                FS_state.lostCount++;
+                pollsSinceTry = 0;
+            }
+            if(++pollsSinceTry >= FS_REINIT_POLLS){
+                pollsSinceTry = 0;
+                if(disk_initialize(0) == 0) FS_state.lost = 0;
             }
         }
         

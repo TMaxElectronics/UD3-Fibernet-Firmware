@@ -28,6 +28,8 @@
 #include "NetConfig.h"
 #include "LED.h"
 #include "version_info.h"
+#include "FS.h"
+#include "diskio.h"
 
 struct min_context * COMMS_UDP;
 struct min_context * COMMS_UART;
@@ -307,6 +309,26 @@ static void COMMS_printRxStats(TERMINAL_HANDLE * handle, const char * name, cons
 }
 
 //The counters that tell where frames get lost or damaged, all since the start of the Fibernet
+//The SD card: what the FS task knows, and the driver's error counters with the last error (if the driver has them)
+static void COMMS_printSdState(TERMINAL_HANDLE * handle){
+    static const char * const stages[] = {"?", "the card stayed busy", "the card refused the command", "no data came from the card", "the card did not accept the data"};
+    FsState_t fs;
+    SdDiag_t sd;
+    FS_getState(&fs);
+    const char * state = !fs.present ? "no card" : (fs.lost ? "LOST after an error, trying to initialise it again" : (fs.ready ? "ready" : "not initialised"));
+    
+    if(disk_ioctl(0, SD_DIAG_IOCTL, &sd) != RES_OK){
+        ttprintf("SD card:      %s, mounted %u times, lost %u times (this driver has no error counters)\r\n", state, fs.mounts, fs.lostCount);
+        return;
+    }
+    ttprintf("SD card:      %s, mounted %u times, lost %u times; read errors %u, write errors %u, recovered %u, not recovered %u, SPI overflows %u\r\n",
+            state, fs.mounts, fs.lostCount, sd.readErrors, sd.writeErrors, sd.recoveries, sd.recoveriesFailed, sd.spiOverflows);
+    if(sd.readErrors + sd.writeErrors != 0){
+        ttprintf("SD last error: %s sector %u, command %u: %s (answer 0x%02x)\r\n", sd.lastWasWrite ? "writing" : "reading", sd.lastSector,
+                sd.lastCommand, stages[sd.lastStage <= 4 ? sd.lastStage : 0], sd.lastValue);
+    }
+}
+
 uint8_t CMD_linkstat(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     if(argCount == 2 && strcmp(args[0], "rxprio") == 0 && args[1][0] >= '0' && args[1][0] <= '3' && args[1][1] == 0){
         //for comparing on the board: 3 is what the firmware sets, 1 is what the UART library sets by itself
@@ -340,6 +362,7 @@ uint8_t CMD_linkstat(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args){
     ttprintf("Ethernet:     received %u, damaged %u, no buffer %u, not for us %u, IP queue full %u, sent %u, not sent %u\r\n",
             eth->rxFrames, eth->rxErrorFrames, eth->rxNoBuffer, eth->rxNotForUs, eth->rxQueueFull, eth->txFrames, eth->txFailed);
     ttprintf("Heap:         free %u, lowest %u\r\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());
+    COMMS_printSdState(handle);
     
     return TERM_CMD_EXIT_SUCCESS;
 }

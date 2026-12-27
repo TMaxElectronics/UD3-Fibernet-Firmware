@@ -741,6 +741,34 @@ TEST(linkstat_shows_the_counters){
     CHECK_CONTAINS(uart_text, "Heap:         free ");
 }
 
+//the SD card's line: state, counters, and the last error in words
+TEST(linkstat_shows_the_sd_card){
+    setup();
+    PORTAbits.RA0 = 1;                                  //no card in the slot (the FS task doesn't run here)
+    uart_clearText();
+    command("linkstat");
+    CHECK_CONTAINS(uart_text, "SD card:      no card, mounted 0 times, lost 0 times; read errors 0, write errors 0, recovered 0, not recovered 0, SPI overflows 0\r\n");
+    CHECK(strstr(uart_text, "SD last error") == NULL);
+    
+    sd_diag.readErrors = 1; sd_diag.writeErrors = 3; sd_diag.recoveries = 2; sd_diag.recoveriesFailed = 1; sd_diag.spiOverflows = 4;
+    sd_diag.lastWasWrite = 1; sd_diag.lastStage = 1; sd_diag.lastCommand = 25; sd_diag.lastValue = 0; sd_diag.lastSector = 8200;
+    uart_clearText();
+    command("linkstat");
+    CHECK_CONTAINS(uart_text, "read errors 1, write errors 3, recovered 2, not recovered 1, SPI overflows 4\r\n");
+    CHECK_CONTAINS(uart_text, "SD last error: writing sector 8200, command 25: the card stayed busy (answer 0x00)\r\n");
+    
+    sd_diag.lastWasWrite = 0; sd_diag.lastStage = 2; sd_diag.lastCommand = 17; sd_diag.lastValue = 5; sd_diag.lastSector = 0;
+    uart_clearText();
+    command("linkstat");
+    CHECK_CONTAINS(uart_text, "SD last error: reading sector 0, command 17: the card refused the command (answer 0x05)\r\n");
+    
+    //a driver without the counters (the library as committed)
+    sd_hasDiag = 0;
+    uart_clearText();
+    command("linkstat");
+    CHECK_CONTAINS(uart_text, "SD card:      no card, mounted 0 times, lost 0 times (this driver has no error counters)\r\n");
+}
+
 //After a connect that got no answer the counters say how far the PC's frames came and where the UD3's frames went
 TEST(linkstat_shows_what_happened_to_the_datagrams){
     MinFrame fromCoil = minFrame_transport(20, 5, "abc", 3), plain = minFrame_plain(MIN_ID_DEBUG, "x", 1);

@@ -259,7 +259,7 @@ static uint8_t FTP_LIST(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
         }
     }else{
         FTP_closeTranferSocket(client);
-        ttprintf("550 Can't open the directory (%d)\r\n", res);
+        ttprintf("550 Can't open the directory: %s (%d)\r\n", FS_errorText(res), res);
     }
 
     //clean up even more
@@ -338,6 +338,16 @@ static uint8_t FTP_CDUP(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
     return TERM_CMD_EXIT_SUCCESS;
 }
 
+//The reply to a file that could not be opened for reading: "not found" as before, anything else with its reason
+static void FTP_printOpenError(TERMINAL_HANDLE * handle, FRESULT res){
+    if(res == FR_NO_FILE || res == FR_NO_PATH || res == FR_INVALID_NAME || res == FR_INT_ERR){
+        //(FR_INT_ERR: the file system library gave no reason)
+        ttprintf("550 File not found\r\n");
+    }else{
+        ttprintf("550 Can't open the file: %s (%d)\r\n", FS_errorText(res), res);
+    }
+}
+
 /*
  * FTP RETR
  * get a file
@@ -358,10 +368,10 @@ static uint8_t FTP_RETR(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
     char * filePath = FTP_resolvePath(client, argCount, args);
 
     //open it
-    FIL* file = f_open(filePath, FA_READ);
+    FIL* file = FS_open(filePath, FA_READ, &res);
     vPortFree(filePath);
     if(!file){
-        ttprintf("550 File not found\r\n");
+        FTP_printOpenError(handle, res);
         return TERM_CMD_EXIT_SUCCESS;
     }
 
@@ -397,7 +407,7 @@ static uint8_t FTP_RETR(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
     if(!sendOk){
         ttprintf("426 Connection closed; transfer aborted\r\n");
     }else if(res != FR_OK){
-        ttprintf("451 Read error (%d)\r\n", res);
+        ttprintf("451 Read error: %s (%d)\r\n", FS_errorText(res), res);
     }else{
         ttprintf("226 Transfer complete\r\n");
     }
@@ -468,12 +478,18 @@ static uint8_t FTP_STOR(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
     char * filePath = FTP_resolvePath(client, argCount, args);
 
     //open the file for writing, replacing an old one
-    FIL* file = f_open(filePath, FA_WRITE | FA_CREATE_ALWAYS);
+    FIL* file = FS_open(filePath, FA_WRITE | FA_CREATE_ALWAYS, &res);
     vPortFree(filePath);
     if(!file){
-        ttprintf("550 Can't create the file\r\n");
+        if(res == FR_INT_ERR){
+            //the file system library gave no reason
+            ttprintf("550 Can't create the file\r\n");
+        }else{
+            ttprintf("550 Can't create the file: %s (%d)\r\n", FS_errorText(res), res);
+        }
         return TERM_CMD_EXIT_SUCCESS;
     }
+    res = FR_OK;
 
     char * buffer = pvPortMalloc(ipconfigTCP_MSS);
     if(buffer == NULL){
@@ -527,7 +543,7 @@ static uint8_t FTP_STOR(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
     }else if(res == FR_DENIED){
         ttprintf("452 Not enough space on the SD card\r\n");
     }else if(res != FR_OK){
-        ttprintf("550 Write error (%d)\r\n", res);
+        ttprintf("550 Write error: %s (%d)\r\n", FS_errorText(res), res);
     }else{
         ttprintf("226 Transfer complete\r\n");
     }
@@ -564,7 +580,7 @@ static uint8_t FTP_RMD(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args)
     if(res != FR_OK){
         vPortFree(dirPath);
         vPortFree(fno);
-        ttprintf("550 No such directory (%d)\r\n", res);
+        ttprintf("550 Can't open the directory: %s (%d)\r\n", FS_errorText(res), res);
         return TERM_CMD_EXIT_SUCCESS;
     }
 
@@ -582,7 +598,7 @@ static uint8_t FTP_RMD(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args)
     //remove it
     res = f_unlink(dirPath);
     if(res != FR_OK){
-        ttprintf("550 Can't remove the directory (%d)\r\n", res);
+        ttprintf("550 Can't remove the directory: %s (%d)\r\n", FS_errorText(res), res);
     }else{
         ttprintf("250 Directory removed\r\n");
     }
@@ -623,7 +639,7 @@ static uint8_t FTP_MKD(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args)
     //create it
     res = f_mkdir(dirPath);
     if(res != FR_OK){
-        ttprintf("550 Can't create the directory (%d)\r\n", res);
+        ttprintf("550 Can't create the directory: %s (%d)\r\n", FS_errorText(res), res);
     }else{
         ttprintf("250 Directory created\r\n");
     }
@@ -651,10 +667,10 @@ static uint8_t FTP_DELE(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
     char * filePath = FTP_resolvePath(client, argCount, args);
 
     //check if the file exists
-    FIL* file = f_open(filePath, FA_READ);
+    FIL* file = FS_open(filePath, FA_READ, &res);
     if(!file){
         vPortFree(filePath);
-        ttprintf("550 File not found\r\n");
+        FTP_printOpenError(handle, res);
         return TERM_CMD_EXIT_SUCCESS;
     }
     f_close(file);
@@ -662,7 +678,7 @@ static uint8_t FTP_DELE(TERMINAL_HANDLE * handle, uint8_t argCount, char ** args
     //and kill it
     res = f_unlink(filePath);
     if(res != FR_OK){
-        ttprintf("550 Can't delete the file (%d)\r\n", res);
+        ttprintf("550 Can't delete the file: %s (%d)\r\n", FS_errorText(res), res);
     }else{
         ttprintf("250 File deleted\r\n");
     }

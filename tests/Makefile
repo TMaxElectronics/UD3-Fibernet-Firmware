@@ -10,7 +10,7 @@
 # as an error, so that the mark gets removed (XFAIL(...) -> TEST(...)) together with the fix.
 
 # ---- where the firmware files are: the only part to adapt when files move ----
-FW_DIRS  := .. ../THex ../ModulesGlue ../apps ../Modules/TTerm/Core
+FW_DIRS  := .. ../THex ../ModulesGlue ../apps ../Modules/TTerm/Core ../Modules/Pic32FastSd
 FW_INC   := .. ../include ../THex/include ../apps ../FreeRTOS/Core/include \
             ../FreeRTOS/TCPIP/include ../FreeRTOS/TCPIP/portable/Compiler/GCC \
             $(wildcard ../Modules/*/include) ../Modules/TTerm/Core/include ../Modules/TTerm/apps/include
@@ -23,6 +23,9 @@ FW_min   := min
 # test_ftp.c records what FTP.c calls in FiberComms.c and Boot.c
 FW_ftp   := $(filter-out min FiberComms FiberTerm UdpLink Boot startup,$(FW))
 
+# test_sd.c runs the real SD card driver against a card that is simulated at the SPI bytes, with the FS task on top
+FW_sd    := mmcpic32 FS
+
 AREAS := $(patsubst test_%.c,%,$(wildcard test_*.c))
 
 # Fixes of library bugs that are not committed in the submodules yet. The tests that show such a bug (XFAIL_TTERM,
@@ -30,13 +33,14 @@ AREAS := $(patsubst test_%.c,%,$(wildcard test_*.c))
 # Which one it is, is read from the library's source; "make TTERM_FIXED=0" (or 1) overrides it.
 TTERM_FIXED ?= $(shell grep -q 'return TERM_ARGS_ERROR_STRING_LITERAL' ../Modules/TTerm/Core/TTerm.c && echo 1 || echo 0)
 UTILH_FIXED ?= $(shell grep -q 'f_gets returns its buffer' ../Modules/utilH/util.c && echo 1 || echo 0)
+FASTSD_FIXED ?= $(shell grep -q 'card_recover' ../Modules/Pic32FastSd/mmcpic32.c && echo 1 || echo 0)
 # ------------------------------------------------------------------------------
 
 CC       := gcc
 BUILD    := build
 # -no-pie keeps the test heap below 4 GB: the firmware casts pointers to uint32_t
 FLAGS    := -std=gnu11 -g -O1 -fno-omit-frame-pointer -fcommon -no-pie -fno-pie -fsanitize=address \
-            -ffunction-sections -fdata-sections -DTTERM_FIXED=$(TTERM_FIXED) -DUTILH_FIXED=$(UTILH_FIXED)
+            -ffunction-sections -fdata-sections -DTTERM_FIXED=$(TTERM_FIXED) -DUTILH_FIXED=$(UTILH_FIXED) -DFASTSD_FIXED=$(FASTSD_FIXED)
 INC      := -Istubs -Iframework $(addprefix -I,$(FW_INC))
 FWFLAGS  := $(FLAGS) $(INC) -include ../include/xc32_compat.h -w
 TFLAGS   := $(FLAGS) $(INC) -include ../include/xc32_compat.h -Wall -Wno-unused-function -Wno-pointer-sign \
@@ -53,7 +57,7 @@ vpath %.c $(FW_DIRS)
 .SECONDARY:
 
 all: $(addprefix $(BUILD)/test_,$(AREAS))
-	@echo "libraries: TTerm $(if $(filter 1,$(TTERM_FIXED)),with the uncommitted fixes,as committed), utilH $(if $(filter 1,$(UTILH_FIXED)),with the uncommitted fixes,as committed)"
+	@echo "libraries: TTerm $(if $(filter 1,$(TTERM_FIXED)),with the uncommitted fixes,as committed), utilH $(if $(filter 1,$(UTILH_FIXED)),with the uncommitted fixes,as committed), Pic32FastSd $(if $(filter 1,$(FASTSD_FIXED)),with the uncommitted fixes,as committed)"
 	@fail=0; for t in $^; do ./$$t || fail=1; done; \
 	 if [ $$fail = 0 ]; then echo "ALL AREAS PASSED"; else echo "THERE ARE FAILURES"; exit 1; fi
 

@@ -4,7 +4,8 @@
  *
  * The values come from version_gen/version_gen.h and version_gen/version_time.h, which tools/version/gen_version.ps1
  * (MPLAB X pre-build step) or tools/version/gen_version.sh write at build time from git (the folder is not in git).
- * Without them (the generator never ran) the build still works with the empty files in include/version_default:
+ * Without them (the generator never ran, or the project's include path has no ./version_gen, as in an MPLAB X that
+ * still has an older project configuration loaded) the build still works with the empty files in include:
  * "custom", based on version_base.h, the compile time. (XC32 2.41 has no __has_include, hence the two folders.)
  *
  * Rules of the generator (in full at the top of tools/version/gen_version.sh):
@@ -20,8 +21,10 @@
 #define VERSION_INFO_H
 
 #include "version_base.h"
-#include "version_gen.h"
-#include "version_time.h"
+//in angle brackets on purpose: only the include path is searched, in its order, so ./version_gen (generated) is found
+//before the empty files next to this one; with quotes the files next to this one would always win
+#include <version_gen.h>
+#include <version_time.h>
 
 #ifndef FIBERNET_FW_VERSION
 #define FIBERNET_FW_VERSION FIBERNET_FW_BASE_VERSION

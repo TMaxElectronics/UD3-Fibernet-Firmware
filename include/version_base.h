@@ -9,6 +9,6 @@
 #ifndef VERSION_BASE_H
 #define VERSION_BASE_H
 
-#define FIBERNET_FW_BASE_VERSION "0.8"
+#define FIBERNET_FW_BASE_VERSION "1.0.0"
 
 #endif

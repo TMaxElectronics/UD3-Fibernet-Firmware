@@ -41,3 +41,9 @@ PIC32_SD_BL.X/.generated_files/
 
 version_gen/
 release/
+
+# MPLAB extension for VS Code (generated) and local tool folders
+_build/
+cmake/
+.vscode/
+.claude/
